@@ -146,6 +146,7 @@ export function App() {
   const [glossaryOpen, setGlossaryOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [healthFailed, setHealthFailed] = useState(false);
   const [globalQuery, setGlobalQuery] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<number | null>(null);
@@ -178,7 +179,16 @@ export function App() {
   }, []);
 
   const refreshHealth = () => {
-    void api.health().then(setHealth).catch(() => setHealth(null));
+    void api
+      .health()
+      .then((res) => {
+        setHealth(res);
+        setHealthFailed(false);
+      })
+      .catch(() => {
+        setHealth(null);
+        setHealthFailed(true);
+      });
   };
 
   useEffect(() => {
@@ -282,6 +292,12 @@ export function App() {
             </div>
           </div>
 
+          {healthFailed && (
+            <div className="alert-banner alert-error">
+              Backend API is offline at <span className="mono">/api</span>. Start FastAPI with:{" "}
+              <span className="mono">python -m uvicorn backend.app.main:app --reload --port 8000</span>
+            </div>
+          )}
           {loginError && <div className="alert-banner alert-error">{loginError}</div>}
 
           <form
