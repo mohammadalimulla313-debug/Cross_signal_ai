@@ -1,0 +1,77 @@
+"""Application configuration loaded from environment variables."""
+
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+from pathlib import Path
+from typing import List
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(BACKEND_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "CrossSignal AI"
+    app_version: str = "2.1.0"
+    environment: str = "development"
+
+    database_url: str = f"sqlite:///{(PROJECT_ROOT / 'crosssignal.db').as_posix()}"
+    upload_dir: str = str(BACKEND_DIR / "uploads")
+    export_dir: str = str(BACKEND_DIR / "exports")
+    model_dir: str = str(BACKEND_DIR / "models")
+    backup_dir: str = str(BACKEND_DIR / "backups")
+
+    urlhaus_api_key: str = ""
+    urlhaus_endpoint: str = "https://urlhaus-api.abuse.ch/v1/url/"
+    urlhaus_timeout_seconds: float = 6.0
+
+    allowed_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:8000,http://127.0.0.1:8000"
+    )
+    max_upload_bytes: int = 5 * 1024 * 1024  # 5 MB
+
+    # Authentication & RBAC
+    secret_key: str = secrets.token_urlsafe(32)
+    access_token_expire_minutes: int = 120
+    require_auth: bool = True
+    api_auth_token: str = ""
+
+    # Default configurable correlation weights (normalized in scoring.py)
+    weight_exact_entity: float = 0.36
+    weight_rarity: float = 0.22
+    weight_semantic: float = 0.22
+    weight_temporal: float = 0.12
+    weight_threat_intel: float = 0.08
+
+    # Configurable priority thresholds (0-1 normalized heuristic score)
+    high_priority_threshold: float = 0.68
+    medium_priority_threshold: float = 0.42
+    low_priority_threshold: float = 0.22
+    temporal_window_hours: int = 72
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+
+    def ensure_directories(self) -> None:
+        Path(self.upload_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.export_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.model_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.backup_dir).mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    settings = Settings()
+    settings.ensure_directories()
+    return settings

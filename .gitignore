@@ -1,0 +1,38 @@
+# Environment secrets (keep .env.example templates tracked)
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+
+# Python caches, virtualenvs & test temp folders
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.pytest_tmp*/
+
+# SQLite databases & runtime forensic storage (do not commit live evidence or secrets)
+*.db
+*.sqlite
+*.sqlite3
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/exports/*
+!backend/exports/.gitkeep
+backend/backups/*
+!backend/backups/.gitkeep
+backend/models/*.joblib
+
+# Frontend dependencies & build outputs
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

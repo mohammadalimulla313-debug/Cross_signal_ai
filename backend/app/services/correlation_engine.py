@@ -1,0 +1,460 @@
+"""Cross-Channel Correlation Engine with Rarity Weighting, Semantic Similarity, Temporal & TI Evidence."""
+
+from __future__ import annotations
+
+import json
+import math
+import uuid
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import urlparse
+
+from sqlalchemy.orm import Session
+
+from ..config import get_settings
+from ..models import (
+    AnalystDecision,
+    Entity,
+    Relationship,
+    RelationshipEvidence,
+    Report,
+    ReportEntity,
+    SystemSetting,
+    ThreatIntelligenceResult,
+    TimelineEvent,
+)
+from ..utils.scoring import clamp_unit, compute_weighted_relationship_score, normalize_priority_tier
+from .audit_service import record_audit_log
+from .semantic_similarity import SEMANTIC_ENGINE
+from .temporal_analyzer import analyze_temporal_proximity
+from .threat_intelligence import lookup_urlhaus_indicator
+
+
+def get_scoring_config(db: Session) -> Dict[str, Any]:
+    """Load configurable weights and thresholds from DB SystemSetting or env defaults."""
+    settings = get_settings()
+    defaults = {
+        "weight_exact_entity": settings.weight_exact_entity,
+        "weight_rarity": settings.weight_rarity,
+        "weight_semantic": settings.weight_semantic,
+        "weight_temporal": settings.weight_temporal,
+        "weight_threat_intel": settings.weight_threat_intel,
+        "high_priority_threshold": settings.high_priority_threshold,
+        "medium_priority_threshold": settings.medium_priority_threshold,
+        "low_priority_threshold": settings.low_priority_threshold,
+        "temporal_window_hours": settings.temporal_window_hours,
+    }
+    row = db.query(SystemSetting).filter(SystemSetting.key == "scoring_config").first()
+    if row is not None:
+        try:
+            saved = json.loads(row.value_json)
+            if isinstance(saved, dict):
+                defaults.update(saved)
+        except Exception:
+            pass
+    return defaults
+
+
+def save_scoring_config(db: Session, cfg: Dict[str, Any], actor: str = "analyst") -> Dict[str, Any]:
+    row = db.query(SystemSetting).filter(SystemSetting.key == "scoring_config").first()
+    if row is None:
+        row = SystemSetting(key="scoring_config", value_json=json.dumps(cfg))
+        db.add(row)
+    else:
+        row.value_json = json.dumps(cfg)
+    record_audit_log(db, action="scoring_config_updated", target_type="system_setting", target_id="scoring_config", actor=actor, details=cfg)
+    db.commit()
+    return get_scoring_config(db)
+
+
+def _canonical_dedup_key(entity: Entity) -> str:
+    """Prevent double-counting URL + its derived domain for the same underlying host."""
+    if entity.entity_type == "url":
+        parsed = urlparse(entity.normalized_value)
+        host = (parsed.netloc or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        return f"host_or_url::{host}"
+    if entity.entity_type == "domain":
+        return f"host_or_url::{entity.normalized_value}"
+    return f"{entity.entity_type}::{entity.normalized_value}"
+
+
+def run_cross_channel_correlation(
+    db: Session,
+    *,
+    report_ids: Optional[List[int]] = None,
+    dataset_classification: Optional[str] = None,
+    min_score: float = 0.18,
+    include_threat_intel: bool = False,
+    limit_reports: int = 250,
+    actor: str = "system",
+) -> Dict[str, Any]:
+    """Compute explainable pairwise cross-channel correlations and persist candidate relationships."""
+    cfg = get_scoring_config(db)
+    weights = {
+        "exact_entity": cfg["weight_exact_entity"],
+        "rarity": cfg["weight_rarity"],
+        "semantic": cfg["weight_semantic"],
+        "temporal": cfg["weight_temporal"],
+        "threat_intel": cfg["weight_threat_intel"],
+    }
+
+    q = db.query(Report)
+    if report_ids:
+        q = q.filter(Report.id.in_(report_ids))
+    if dataset_classification and dataset_classification in ("public", "synthetic"):
+        q = q.filter(Report.dataset_classification == dataset_classification)
+    reports = q.order_by(Report.id.desc()).limit(limit_reports).all()
+    reports = sorted(reports, key=lambda r: r.id)
+
+    if len(reports) < 2:
+        return {"pairs_evaluated": 0, "relationships_saved": 0, "relationships": []}
+
+    # Load entities mapped per report
+    rep_ids = [r.id for r in reports]
+    links = (
+        db.query(ReportEntity, Entity)
+        .join(Entity, ReportEntity.entity_id == Entity.id)
+        .filter(ReportEntity.report_id.in_(rep_ids))
+        .all()
+    )
+
+    total_reports_in_db = max(1, db.query(Report).count())
+    report_entities_map: Dict[int, Dict[int, Entity]] = defaultdict(dict)
+    report_entity_excerpts: Dict[Tuple[int, int], str] = {}
+    entity_doc_freq: Dict[int, Set[int]] = defaultdict(set)
+
+    for link, ent in links:
+        # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
+        if ent.entity_type in ("url", "domain", "phone", "email", "organisation"):
+            report_entities_map[link.report_id][ent.id] = ent
+            report_entity_excerpts[(link.report_id, ent.id)] = link.supporting_excerpt
+            entity_doc_freq[ent.id].add(link.report_id)
+
+    # Precompute semantic similarity matrix across all selected reports
+    texts = [r.preprocessed_text or r.original_content for r in reports]
+    sim_matrix, semantic_version = SEMANTIC_ENGINE.compute_similarity_matrix(texts)
+
+    # Cache threat intelligence statuses for URLs/domains if requested or already cached
+    ti_cache: Dict[str, Dict[str, Any]] = {}
+    if include_threat_intel:
+        for ent_map in report_entities_map.values():
+            for ent in ent_map.values():
+                if ent.entity_type in ("url", "domain") and ent.normalized_value not in ti_cache:
+                    try:
+                        ti_cache[ent.normalized_value] = lookup_urlhaus_indicator(
+                            db, ent.normalized_value, indicator_type=ent.entity_type
+                        )
+                    except Exception:
+                        pass
+    else:
+        # Read any existing cached TI lookups without making external calls
+        existing_ti = db.query(ThreatIntelligenceResult).all()
+        for row in existing_ti:
+            ti_cache[row.indicator_value] = {
+                "lookup_status": row.lookup_status,
+                "threat_level": row.threat_level,
+                "source": row.source,
+                "retrieved_at": row.retrieved_at,
+            }
+
+    saved_ids: List[int] = []
+    pairs_evaluated = 0
+
+    for i in range(len(reports)):
+        rep_a = reports[i]
+        ents_a = report_entities_map.get(rep_a.id, {})
+        for j in range(i + 1, len(reports)):
+            rep_b = reports[j]
+            if rep_a.id == rep_b.id:
+                continue
+            # Ensure canonical ordering a < b
+            if rep_a.id > rep_b.id:
+                rep_a, rep_b = rep_b, rep_a
+
+            ents_b = report_entities_map.get(rep_b.id, {})
+            pairs_evaluated += 1
+
+            shared_ids = set(ents_a.keys()).intersection(ents_b.keys())
+            semantic_sim = clamp_unit(float(sim_matrix[i, j]))
+
+            # Skip weak pairs early if no shared entities and low semantic similarity
+            if not shared_ids and semantic_sim < 0.35:
+                continue
+
+            # Deduplicate indicators (e.g., url + host domain share canonical key)
+            dedup_shared: Dict[str, Tuple[Entity, float]] = {}
+            all_matched_entities: List[Entity] = []
+            for eid in shared_ids:
+                ent = ents_a[eid]
+                all_matched_entities.append(ent)
+                df = max(1, len(entity_doc_freq.get(eid, set())))
+                raw_idf = math.log(1.0 + total_reports_in_db / (1.0 + df)) / math.log(1.0 + total_reports_in_db)
+                if ent.is_common_indicator:
+                    raw_idf *= 0.15  # Discount common public brands, toll-free numbers & URL shorteners
+                if ent.entity_type == "organisation":
+                    raw_idf *= 0.65
+                c_key = _canonical_dedup_key(ent)
+                if c_key not in dedup_shared or raw_idf > dedup_shared[c_key][1]:
+                    dedup_shared[c_key] = (ent, clamp_unit(raw_idf))
+
+            # Exact entity contribution (with anti-common-indicator guard)
+            if dedup_shared:
+                strong_count = sum(1 for ent, _ in dedup_shared.values() if not ent.is_common_indicator)
+                common_only = strong_count == 0
+                if common_only:
+                    exact_score = clamp_unit(0.16 * min(2, len(dedup_shared)))
+                else:
+                    exact_score = clamp_unit(min(1.0, 0.45 * strong_count + 0.15 * len(dedup_shared)))
+                rarity_score = clamp_unit(max(r for _, r in dedup_shared.values()))
+            else:
+                exact_score = 0.0
+                rarity_score = 0.0
+
+            # Temporal proximity
+            temporal = analyze_temporal_proximity(rep_a, rep_b, window_hours=int(cfg["temporal_window_hours"]))
+            temporal_score = temporal["score"]
+
+            # Threat intelligence contribution
+            ti_hits: List[Dict[str, Any]] = []
+            ti_unavailable_count = 0
+            for ent in all_matched_entities:
+                if ent.entity_type in ("url", "domain"):
+                    ti_res = ti_cache.get(ent.normalized_value)
+                    if ti_res and ti_res.get("lookup_status") == "confirmed_match":
+                        ti_hits.append({"indicator": ent.normalized_value, **ti_res})
+                    elif not ti_res or ti_res.get("lookup_status") in ("not_configured", "unavailable"):
+                        ti_unavailable_count += 1
+            threat_intel_score = 1.0 if ti_hits else 0.0
+
+            overall = compute_weighted_relationship_score(
+                exact_entity_score=exact_score,
+                rarity_score=rarity_score,
+                semantic_score=semantic_sim,
+                temporal_score=temporal_score,
+                threat_intel_score=threat_intel_score,
+                weights=weights,
+            )
+
+            if overall < min_score:
+                continue
+
+            # Counter-evidence & missing evidence
+            counter_evidence: List[str] = []
+            missing_evidence: List[str] = []
+
+            if dedup_shared and all(ent.is_common_indicator for ent, _ in dedup_shared.values()):
+                counter_evidence.append(
+                    "Matched indicator(s) are common public brands, toll-free numbers, or URL shorteners; insufficient alone to link campaigns."
+                )
+            if not dedup_shared:
+                counter_evidence.append("No shared concrete infrastructure (domain, URL, phone, or email) observed.")
+            orgs_a = {e.normalized_value for e in ents_a.values() if e.entity_type == "organisation"}
+            orgs_b = {e.normalized_value for e in ents_b.values() if e.entity_type == "organisation"}
+            if orgs_a and orgs_b and orgs_a.isdisjoint(orgs_b):
+                counter_evidence.append(
+                    f"Reports reference different impersonated organisations ({', '.join(sorted(orgs_a))} vs {', '.join(sorted(orgs_b))})."
+                )
+            if temporal["delta_hours"] is not None and temporal["delta_hours"] > 24 * 60:
+                counter_evidence.append(
+                    f"Report timestamps are {round(temporal['delta_hours'] / 24.0, 1)} days apart."
+                )
+
+            if temporal["source_a"] != "report_metadata" or temporal["source_b"] != "report_metadata":
+                missing_evidence.append("Original report metadata timestamp missing on at least one report (upload fallback used).")
+            if not ti_hits:
+                missing_evidence.append(
+                    "External URLhaus threat-intelligence match not confirmed (unavailable or not configured — not treated as clean)."
+                )
+            if not any(e.entity_type in ("domain", "url", "phone", "email") for e in all_matched_entities):
+                missing_evidence.append("Missing shared technical contact/infrastructure indicator.")
+
+            priority_tier = normalize_priority_tier(
+                overall,
+                high_thr=cfg["high_priority_threshold"],
+                med_thr=cfg["medium_priority_threshold"],
+                low_thr=cfg["low_priority_threshold"],
+            )
+            channels_sorted = sorted([rep_a.channel, rep_b.channel])
+            channel_pair = f"{channels_sorted[0]} <-> {channels_sorted[1]}"
+
+            matched_desc = ", ".join(
+                f"{ent.entity_type}:{ent.normalized_value}" for ent, _ in dedup_shared.values()
+            ) or "none"
+            explanation = (
+                f"Heuristic priority score {overall:.3f} ({priority_tier}) for {channel_pair}. "
+                f"Shared canonical indicators: {matched_desc}. "
+                f"Semantic similarity ({semantic_version})={semantic_sim:.3f}; "
+                f"Temporal proximity={temporal_score:.3f}. "
+                f"Requires analyst verification before confirmation."
+            )
+
+            existing = (
+                db.query(Relationship)
+                .filter(Relationship.report_a_id == rep_a.id, Relationship.report_b_id == rep_b.id)
+                .first()
+            )
+            if existing is None:
+                rel = Relationship(
+                    report_a_id=rep_a.id,
+                    report_b_id=rep_b.id,
+                    channel_pair=channel_pair,
+                    overall_score=overall,
+                    priority_tier=priority_tier,
+                    exact_entity_score=exact_score,
+                    rarity_score=rarity_score,
+                    semantic_score=semantic_sim,
+                    temporal_score=temporal_score,
+                    threat_intel_score=threat_intel_score,
+                    status="candidate",  # NEVER auto-confirm
+                    explanation_text=explanation,
+                    missing_evidence_json=json.dumps(missing_evidence),
+                    counter_evidence_json=json.dumps(counter_evidence),
+                    temporal_details_json=json.dumps(temporal),
+                    semantic_model_version=semantic_version,
+                )
+                db.add(rel)
+                db.flush()
+            else:
+                rel = existing
+                rel.channel_pair = channel_pair
+                rel.overall_score = overall
+                rel.priority_tier = priority_tier
+                rel.exact_entity_score = exact_score
+                rel.rarity_score = rarity_score
+                rel.semantic_score = semantic_sim
+                rel.temporal_score = temporal_score
+                rel.threat_intel_score = threat_intel_score
+                # Preserve existing analyst decision if already reviewed; otherwise keep 'candidate'
+                if rel.status not in ("confirmed", "rejected", "needs_review"):
+                    rel.status = "candidate"
+                rel.explanation_text = explanation
+                rel.missing_evidence_json = json.dumps(missing_evidence)
+                rel.counter_evidence_json = json.dumps(counter_evidence)
+                rel.temporal_details_json = json.dumps(temporal)
+                rel.semantic_model_version = semantic_version
+                db.query(RelationshipEvidence).filter(
+                    RelationshipEvidence.relationship_id == rel.id
+                ).delete()
+                db.flush()
+
+            # Store granular evidence provenance
+            for c_key, (ent, r_weight) in dedup_shared.items():
+                db.add(
+                    RelationshipEvidence(
+                        relationship_id=rel.id,
+                        evidence_type="shared_entity",
+                        indicator_value=f"{ent.entity_type}:{ent.normalized_value}",
+                        entity_id=ent.id,
+                        weight_contribution=round(exact_score * weights["exact_entity"], 4),
+                        rarity_weight=r_weight,
+                        details_json=json.dumps({
+                            "dedup_key": c_key,
+                            "is_common_indicator": ent.is_common_indicator,
+                            "excerpt_a": report_entity_excerpts.get((rep_a.id, ent.id), ""),
+                            "excerpt_b": report_entity_excerpts.get((rep_b.id, ent.id), ""),
+                        }),
+                    )
+                )
+
+            db.add(
+                RelationshipEvidence(
+                    relationship_id=rel.id,
+                    evidence_type="semantic",
+                    indicator_value=semantic_version,
+                    weight_contribution=round(semantic_sim * weights["semantic"], 4),
+                    rarity_weight=0.0,
+                    details_json=json.dumps({"cosine_similarity": semantic_sim}),
+                )
+            )
+            db.add(
+                RelationshipEvidence(
+                    relationship_id=rel.id,
+                    evidence_type="temporal",
+                    indicator_value=temporal.get("note", ""),
+                    weight_contribution=round(temporal_score * weights["temporal"], 4),
+                    rarity_weight=0.0,
+                    details_json=json.dumps(temporal),
+                )
+            )
+            for hit in ti_hits:
+                db.add(
+                    RelationshipEvidence(
+                        relationship_id=rel.id,
+                        evidence_type="threat_intel",
+                        indicator_value=hit["indicator"],
+                        weight_contribution=round(weights["threat_intel"], 4),
+                        rarity_weight=1.0,
+                        details_json=json.dumps(hit, default=str),
+                    )
+                )
+
+            saved_ids.append(rel.id)
+
+    record_audit_log(
+        db,
+        action="correlation_run",
+        target_type="relationship_batch",
+        target_id=f"batch_{uuid.uuid4().hex[:8]}",
+        actor=actor,
+        details={"pairs_evaluated": pairs_evaluated, "relationships_saved": len(saved_ids)},
+    )
+    db.commit()
+    return {
+        "pairs_evaluated": pairs_evaluated,
+        "relationships_saved": len(saved_ids),
+        "relationship_ids": saved_ids,
+    }
+
+
+def record_analyst_decision(
+    db: Session,
+    relationship_id: int,
+    *,
+    decision: str,
+    analyst_name: str,
+    reason: str,
+    notes: str = "",
+) -> Relationship:
+    rel = db.query(Relationship).filter(Relationship.id == relationship_id).first()
+    if rel is None:
+        from ..core.exceptions import ResourceNotFoundError
+        raise ResourceNotFoundError(f"Relationship {relationship_id} not found")
+
+    prev = rel.status
+    rel.status = decision
+    rel.updated_at = datetime.now(timezone.utc)
+
+    dec_row = AnalystDecision(
+        relationship_id=rel.id,
+        analyst_name=analyst_name,
+        decision=decision,
+        previous_decision=prev,
+        reason=reason,
+        notes=notes,
+    )
+    db.add(dec_row)
+
+    db.add(
+        TimelineEvent(
+            report_id=rel.report_a_id,
+            event_type="analyst_decision",
+            date_source="analyst_decision",
+            event_timestamp=datetime.now(timezone.utc),
+            title=f"Analyst marked pair #{rel.id} as '{decision}' (was '{prev}')",
+            details=f"Analyst={analyst_name}. Reason: {reason}",
+        )
+    )
+    record_audit_log(
+        db,
+        action="analyst_decision_recorded",
+        target_type="relationship",
+        target_id=rel.id,
+        actor=analyst_name,
+        details={"previous_decision": prev, "decision": decision, "reason": reason},
+    )
+    db.commit()
+    db.refresh(rel)
+    return rel
