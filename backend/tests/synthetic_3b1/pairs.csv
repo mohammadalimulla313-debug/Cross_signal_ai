@@ -1,0 +1,37 @@
+scenario,left,right,expected,candidate,outcome,stage,exact,rarity,semantic,temporal,intel,final,priority,shared,saved_evidence
+parcel-phone,email,sms,1,1,TP,saved,0.6,0.7502,0.2397,0.9792,0.0,0.5513,medium,phone:+12025550101,+12025550101
+tax-domain,email,sms,1,1,TP,saved,0.6,0.7502,0.4586,0.8958,0.0,0.5894,medium,domain:refund.example.org,refund.example.org
+rental-mailbox,email,sms,1,1,TP,saved,1.0,0.7502,0.452,0.25,0.0,0.6545,medium,email:keys@unit.example.com;domain:unit.example.com,keys@unit.example.com;unit.example.com
+grant-reference,email,sms,1,0,FN,prefilter,,,0.1938,,,,,,
+unrelated-bank,email,sms,0,1,FP,saved,0.16,0.0621,0.0,0.9896,0.0,0.19,minimal,organisation:Bank of America,Bank of America
+generic-kyc,email,sms,0,1,FP,saved,0.0,0.0,0.923,0.9688,0.0,0.3193,low,,
+shortener-prize-vs-rent,email,sms,0,1,FP,saved,0.16,0.0956,0.2379,0.9792,0.0,0.2485,low,domain:bit.ly;url:http://bit.ly,bit.ly
+coincident-reminders,email,sms,0,0,TN,prefilter,,,0.0195,,,,,,
+support-phone,sms,call_transcript,1,1,TP,saved,0.6,0.7502,0.3192,0.9583,0.0,0.5663,medium,phone:+13035550102,+13035550102
+wallet-reference,sms,call_transcript,1,0,FN,prefilter,,,0.1708,,,,,,
+invoice-account,sms,call_transcript,1,1,TP,saved,1.0,0.7502,0.5136,0.9167,0.0,0.748,high,email:settle@invoice.example.net;domain:invoice.example.net,settle@invoice.example.net;invoice.example.net
+freight-paraphrase,sms,call_transcript,1,1,TP,saved,0.6,0.7502,0.3463,0.1944,0.0,0.4806,medium,domain:freight.example.com,freight.example.com
+shared-retailer,sms,call_transcript,0,1,FP,saved,0.16,0.0731,0.1306,0.9948,0.0,0.2218,low,organisation:Amazon,Amazon
+card-script,sms,call_transcript,0,1,FP,saved,0.0,0.0,0.6538,0.9896,0.0,0.2626,low,,
+unrelated-calls,sms,call_transcript,0,0,TN,prefilter,,,0.0011,,,,,,
+bank-months-apart,sms,call_transcript,0,0,TN,below_minimum,0.16,0.0731,0.103,0.0,0.0,0.0963,,organisation:Chase,
+payment-destination,email,call_transcript,1,1,TP,saved,1.0,0.7502,0.4741,0.9375,0.0,0.7418,high,amount:USD 480;email:pay@lodging.example.org;domain:lodging.example.org,pay@lodging.example.org;lodging.example.org
+supplier-transfer,email,call_transcript,1,0,FN,prefilter,,,0.2431,,,,,amount:USD 725,
+police-impersonation,email,call_transcript,1,1,TP,saved,0.6,0.7502,0.2728,0.2222,0.0,0.4677,medium,phone:+14155550103,+14155550103
+job-portal,email,call_transcript,1,1,TP,saved,0.6,0.7502,0.5061,0.8542,0.0,0.5949,medium,domain:hiring.example.net;url:https://hiring.example.net/apply,hiring.example.net
+shared-software-brand,email,call_transcript,0,1,FP,saved,0.16,0.0731,0.1402,0.9271,0.0,0.2158,minimal,organisation:Microsoft,Microsoft
+unrelated-refunds,email,call_transcript,0,0,TN,prefilter,,,0.101,,,,,amount:USD 45,
+unrelated-shortener,email,call_transcript,0,0,TN,below_minimum,0.16,0.0956,0.2473,0.0,0.0,0.133,,domain:bit.ly;url:http://bit.ly,
+independent-deliveries,email,call_transcript,0,1,FP,saved,0.0,0.0,0.8198,0.9792,0.0,0.2979,low,,
+email-pharmacy,email,email,1,1,TP,saved,0.6,0.7502,0.347,0.875,0.0,0.5624,medium,domain:meds.example.org,meds.example.org
+email-inheritance,email,email,1,1,TP,saved,1.0,0.7502,0.4364,0.0833,0.0,0.631,medium,email:heir@estate.example.com;domain:estate.example.com,heir@estate.example.com;estate.example.com
+email-brand,email,email,0,1,FP,saved,0.16,0.0731,0.1103,0.9792,0.0,0.2155,minimal,organisation:PayPal,PayPal
+email-unrelated,email,email,0,0,TN,prefilter,,,0.0177,,,,,,
+sms-courier,sms,sms,1,1,TP,saved,0.6,0.7502,0.2949,0.9896,0.0,0.5647,medium,phone:+12125550104,+12125550104
+sms-voucher,sms,sms,1,1,TP,saved,0.0,0.0,0.8438,0.9792,0.0,0.3031,low,,
+sms-login,sms,sms,0,1,FP,saved,0.0,0.0,0.7748,0.9896,0.0,0.2892,low,,
+sms-unrelated,sms,sms,0,0,TN,prefilter,,,0.0018,,,,,,
+call-charity,call_transcript,call_transcript,1,1,TP,saved,0.6,0.7502,0.2425,0.6354,0.0,0.5106,medium,phone:+16175550105,+16175550105
+call-bail,call_transcript,call_transcript,1,0,FN,prefilter,,,0.2541,,,,,,
+call-bank,call_transcript,call_transcript,0,1,FP,saved,0.16,0.0621,0.2328,0.9896,0.0,0.2412,low,organisation:Bank of America,Bank of America
+call-unrelated,call_transcript,call_transcript,0,0,TN,prefilter,,,0.003,,,,,,
