@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
+from ...core.logging import logger
 from ...core.permissions import get_current_user, require_roles
 from ...database import get_db
-from ...models import Entity, Report, ReportEntity, User
+from ...models import Entity, ProcessingJob, Report, ReportEntity, User
 from ...schemas.report import (
     DirectTextReportRequest,
     ExtractedEntityOut,
@@ -22,9 +23,12 @@ from ...services.classifier import classify_report
 from ...services.file_processor import (
     ingest_report_record,
     parse_uploaded_payload,
+    remove_failed_upload,
     store_uploaded_bytes,
+    validate_report_content,
 )
 from ...services.notification_service import create_notification
+from ...utils.validators import validate_dataset_type
 from ...workers.processing_jobs import complete_job, create_job, fail_job
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -53,20 +57,22 @@ def _serialize_report_summary(db: Session, r: Report) -> ReportSummaryOut:
     )
 
 
-@router.post("/upload")
-async def upload_single_report(
-    file: UploadFile = File(...),
-    channel: str = Form(...),
-    dataset_classification: str = Form("synthetic"),
-    scam_category: str = Form("Uncategorized"),
-    user: User = Depends(require_roles("administrator", "investigator")),
-    db: Session = Depends(get_db),
-) -> Dict[str, Any]:
-    job = create_job(db, "single_upload", actor=user.email)
+async def _ingest_file(
+    db: Session, file: UploadFile, job: ProcessingJob, channel: str,
+    dataset_classification: str, scam_category: str = "Uncategorized",
+) -> List[ReportSummaryOut]:
+    """Commit all rows of one file together. A running job already exists."""
+    filename = file.filename or "upload.txt"
+    job_id, actor = job.id, job.actor
+    batch = job.job_type == "batch_upload"
+    stored_path = None
     try:
         raw_bytes = await file.read()
-        parsed_items = parse_uploaded_payload(file.filename or "upload.txt", raw_bytes, channel)
-        stored_path = store_uploaded_bytes(file.filename or "upload.txt", raw_bytes)
+        parsed_items = parse_uploaded_payload(filename, raw_bytes, channel)
+        validate_dataset_type(dataset_classification)
+        for item in parsed_items:
+            validate_report_content(item["original_content"])
+        stored_path = store_uploaded_bytes(filename, raw_bytes)
 
         created: List[ReportSummaryOut] = []
         for item in parsed_items:
@@ -74,8 +80,8 @@ async def upload_single_report(
                 db,
                 original_content=item["original_content"],
                 channel=channel,
-                filename=file.filename or "upload.txt",
-                source_type="file_upload",
+                filename=filename,
+                source_type="batch_upload" if batch else "file_upload",
                 dataset_classification=dataset_classification,
                 metadata=item.get("metadata"),
                 report_timestamp=item.get("report_timestamp"),
@@ -84,10 +90,10 @@ async def upload_single_report(
                 campaign_tag=item.get("campaign_tag"),
                 stored_file_path=stored_path,
                 run_extraction=True,
-                actor=user.email,
+                actor=actor,
             )
             classify_report(db, rep)
-            if rep.classification_label == "suspicious":
+            if not batch and rep.classification_label == "suspicious":
                 create_notification(
                     db,
                     category="suspicious_report",
@@ -99,25 +105,52 @@ async def upload_single_report(
                 )
             created.append(_serialize_report_summary(db, rep))
 
+        if not batch:
+            complete_job(db, job_id, {"uploaded_count": len(created)})
         db.commit()
-        complete_job(db, job.id, {"uploaded_count": len(created)})
-        return {
-            "job_uid": job.job_uid,
-            "uploaded_count": len(created),
-            "duplicates_detected": sum(1 for c in created if c.duplicate_of_report_id is not None),
-            "reports": [c.model_dump() for c in created],
-        }
+        return created
     except Exception as exc:
-        fail_job(db, job.id, str(exc))
-        create_notification(
-            db,
-            category="upload_failed",
-            severity="critical",
-            title=f"Upload failed for {file.filename}",
-            message=str(exc),
-        )
-        db.commit()
+        db.rollback()
+        if stored_path is not None:
+            remove_failed_upload(stored_path)
+
+        # Failure history must survive independently of the rolled-back file.
+        try:
+            if not batch:
+                fail_job(db, job_id, str(exc))
+            record_audit_log(
+                db, action="upload_failed", target_type="processing_job", target_id=job_id,
+                actor=actor, details={"filename": filename, "error": str(exc)},
+            )
+            create_notification(
+                db, category="upload_failed", severity="critical",
+                title=f"Batch item failed: {filename}" if batch else f"Upload failed for {filename}",
+                message=str(exc),
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception("Could not record upload failure for job %s", job_id)
         raise
+
+
+@router.post("/upload")
+async def upload_single_report(
+    file: UploadFile = File(...),
+    channel: str = Form(...),
+    dataset_classification: str = Form("synthetic"),
+    scam_category: str = Form("Uncategorized"),
+    user: User = Depends(require_roles("administrator", "investigator")),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    job = create_job(db, "single_upload", actor=user.email)
+    created = await _ingest_file(db, file, job, channel, dataset_classification, scam_category)
+    return {
+        "job_uid": job.job_uid,
+        "uploaded_count": len(created),
+        "duplicates_detected": sum(1 for c in created if c.duplicate_of_report_id is not None),
+        "reports": [c.model_dump() for c in created],
+    }
 
 
 @router.post("/batch-upload")
@@ -134,40 +167,14 @@ async def batch_upload_reports(
 
     for f in files:
         try:
-            raw_bytes = await f.read()
-            parsed_items = parse_uploaded_payload(f.filename or "upload.txt", raw_bytes, channel)
-            stored_path = store_uploaded_bytes(f.filename or "upload.txt", raw_bytes)
-            for item in parsed_items:
-                rep = ingest_report_record(
-                    db,
-                    original_content=item["original_content"],
-                    channel=channel,
-                    filename=f.filename or "upload.txt",
-                    source_type="batch_upload",
-                    dataset_classification=dataset_classification,
-                    metadata=item.get("metadata"),
-                    report_timestamp=item.get("report_timestamp"),
-                    scam_category=item.get("scam_category") or "Uncategorized",
-                    ground_truth_label=item.get("ground_truth_label"),
-                    campaign_tag=item.get("campaign_tag"),
-                    stored_file_path=stored_path,
-                    run_extraction=True,
-                    actor=user.email,
-                )
-                classify_report(db, rep)
-                all_created.append(_serialize_report_summary(db, rep))
+            created = await _ingest_file(db, f, job, channel, dataset_classification)
         except Exception as exc:
             errors.append({"filename": f.filename or "unknown", "error": str(exc)})
-            create_notification(
-                db,
-                category="upload_failed",
-                severity="critical",
-                title=f"Batch item failed: {f.filename}",
-                message=str(exc),
-            )
+        else:
+            all_created.extend(created)
 
-    db.commit()
     complete_job(db, job.id, {"uploaded_count": len(all_created), "errors": len(errors)})
+    db.commit()
     return {
         "job_uid": job.job_uid,
         "uploaded_count": len(all_created),

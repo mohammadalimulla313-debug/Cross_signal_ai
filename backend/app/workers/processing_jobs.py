@@ -27,22 +27,22 @@ def create_job(db: Session, job_type: str, actor: str = "system") -> ProcessingJ
 
 
 def complete_job(db: Session, job_id: int, result: Dict[str, Any]) -> None:
+    """Stage completion in the caller's transaction."""
     job = db.query(ProcessingJob).filter(ProcessingJob.id == job_id).first()
     if job:
         job.status = "completed"
         job.progress_pct = 100
         job.result_json = json.dumps(result, default=str)
         job.updated_at = datetime.now(timezone.utc)
-        db.commit()
 
 
 def fail_job(db: Session, job_id: int, error_message: str) -> None:
+    """Stage failure after the caller has rolled back ingestion."""
     job = db.query(ProcessingJob).filter(ProcessingJob.id == job_id).first()
     if job:
         job.status = "failed"
         job.error_message = error_message[:2000]
         job.updated_at = datetime.now(timezone.utc)
-        db.commit()
 
 
 def serialize_job(job: ProcessingJob) -> Dict[str, Any]:

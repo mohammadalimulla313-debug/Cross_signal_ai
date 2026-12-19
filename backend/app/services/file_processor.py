@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..core.exceptions import ValidationFailedError
+from ..core.logging import logger
 from ..core.security import resolve_safe_path, sanitize_filename
 from ..models import Entity, Report, ReportEntity, TimelineEvent
 from ..utils.validators import validate_channel, validate_dataset_type, validate_upload_file
@@ -117,6 +118,13 @@ def parse_uploaded_payload(
     raise ValidationFailedError(f"Unsupported extension '{ext}' for channel '{ch}'")
 
 
+def validate_report_content(text: str) -> str:
+    content = (text or "").strip()
+    if len(content) < 3:
+        raise ValidationFailedError("Report content must be at least 3 characters")
+    return content
+
+
 def ingest_report_record(
     db: Session,
     *,
@@ -137,9 +145,7 @@ def ingest_report_record(
     """Create a Report row, check duplicates, extract entities, and record timeline events."""
     ch = validate_channel(channel)
     ds_class = validate_dataset_type(dataset_classification)
-    content = (original_content or "").strip()
-    if len(content) < 3:
-        raise ValidationFailedError("Report content must be at least 3 characters")
+    content = validate_report_content(original_content)
 
     c_hash = sha256_text(f"{ch}::{content}")
     existing_dup = db.query(Report).filter(Report.content_hash == c_hash).first()
@@ -221,11 +227,26 @@ def ingest_report_record(
     return report
 
 
+def remove_failed_upload(path: str) -> None:
+    """Only called for a path this operation created exclusively."""
+    try:
+        Path(path).unlink(missing_ok=True)
+    except OSError:
+        logger.exception("Could not remove failed upload %s", path)
+
+
 def store_uploaded_bytes(filename: str, raw_bytes: bytes) -> str:
     settings = get_settings()
     safe_name = sanitize_filename(filename)
     dest: Path = resolve_safe_path(settings.upload_dir, safe_name)
-    dest.write_bytes(raw_bytes)
+    # Never overwrite or clean up an existing file on a name collision.
+    stream = dest.open("xb")
+    try:
+        with stream:
+            stream.write(raw_bytes)
+    except Exception:
+        remove_failed_upload(str(dest))
+        raise
     return str(dest)
 
 
