@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from backend.app.core.permissions import seed_default_users
-from backend.app.database import Base, get_db
-from backend.app.main import create_app
+from backend.app.core.exceptions import ValidationFailedError
 from backend.app.services.dataset_service import (
     load_synthetic_benchmark_records,
     train_classifier_from_labelled_data,
@@ -18,46 +13,7 @@ from backend.app.services.email_parser import parse_eml_bytes
 from backend.app.services.entity_extractor import extract_entities_from_text
 from backend.app.services.entity_normalizer import normalize_entity
 from backend.app.services.file_processor import parse_uploaded_payload
-from backend.app.services.semantic_similarity import SEMANTIC_ENGINE
 from backend.app.utils.validators import validate_upload_file
-
-
-@pytest.fixture()
-def test_client(tmp_path, monkeypatch):
-    db_file = tmp_path / "test_crosssignal.db"
-    test_engine = create_engine(f"sqlite:///{db_file.as_posix()}", connect_args={"check_same_thread": False})
-    TestingSessionLocal = sessionmaker(bind=test_engine, autoflush=False, autocommit=False, expire_on_commit=False)
-    Base.metadata.create_all(bind=test_engine)
-
-    from backend.app.config import get_settings
-    settings = get_settings()
-    monkeypatch.setattr(settings, "database_url", f"sqlite:///{db_file.as_posix()}")
-    monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
-    monkeypatch.setattr(settings, "export_dir", str(tmp_path / "exports"))
-    monkeypatch.setattr(settings, "model_dir", str(tmp_path / "models"))
-    monkeypatch.setattr(settings, "backup_dir", str(tmp_path / "backups"))
-    monkeypatch.setattr(settings, "require_auth", True)
-    settings.ensure_directories()
-
-    import backend.app.main as main_mod
-    monkeypatch.setattr(main_mod, "bootstrap_initial_workspace", lambda db: {"bootstrapped": False})
-
-    db_seed = TestingSessionLocal()
-    seed_default_users(db_seed)
-    db_seed.close()
-
-    app = create_app()
-
-    def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as client:
-        yield client, TestingSessionLocal
 
 
 def test_parsers_validation_and_normalization():
@@ -84,9 +40,9 @@ def test_parsers_validation_and_normalization():
     assert len(call_rows) == 1
     assert call_rows[0]["metadata"]["preserved_speakers"] is True
 
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationFailedError, match="Unsupported file format"):
         validate_upload_file("malware.exe", b"MZ", 1024)
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationFailedError, match="Uploaded file is empty"):
         validate_upload_file("empty.txt", b"", 1024)
 
     ents = extract_entities_from_text(
@@ -134,6 +90,7 @@ def test_auth_rbac_pipeline_integrity_search_and_exports(test_client):
         syn = load_synthetic_benchmark_records(db)
         assert syn["loaded"] >= 18
         ml = train_classifier_from_labelled_data(db)
+        # Synthetic smoke check only, not a real-world performance estimate.
         assert ml["accuracy"] >= 0.65
     finally:
         db.close()
