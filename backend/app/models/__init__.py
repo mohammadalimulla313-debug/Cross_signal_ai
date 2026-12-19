@@ -15,11 +15,12 @@ from .evidence import EvidenceIntegrity
 from .notification import Notification, ProcessingJob, SavedView
 from .relationship import Relationship, RelationshipEvidence
 from .report import Report
-from .user import User
+from .user import RevokedSession, User
 from .v2_modules import CampaignCandidate, DetectionRule, DetectionRuleRun
 
 __all__ = [
     "User",
+    "RevokedSession",
     "Report",
     "Entity",
     "ReportEntity",

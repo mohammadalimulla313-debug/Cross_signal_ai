@@ -2,22 +2,27 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
+from sqlalchemy import delete
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ...core.permissions import (
+    AuthContext,
     create_access_token,
+    get_auth_context,
     get_current_user,
     hash_password,
     require_roles,
     verify_password,
 )
 from ...database import get_db
-from ...models import User
+from ...models import RevokedSession, User
 from ...services.audit_service import record_audit_log
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
@@ -43,6 +48,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> Dict[str, Any
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= int(time.time())))
     user.last_login = datetime.now(timezone.utc)
     token = create_access_token(user)
     record_audit_log(
@@ -67,15 +73,23 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)) -> Dict[str, Any
 
 
 @router.post("/logout")
-def logout(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Dict[str, Any]:
-    record_audit_log(
-        db,
-        action="user_logout",
-        target_type="user",
-        target_id=current_user.id,
-        actor=current_user.email,
-    )
-    db.commit()
+def logout(context: AuthContext = Depends(get_auth_context), db: Session = Depends(get_db)) -> Dict[str, Any]:
+    # Static API credentials and the optional development fallback have no login session.
+    if context.session_id is None or context.expires_at is None:
+        raise HTTPException(status_code=401, detail="A login session is required")
+    try:
+        db.add(RevokedSession(session_id=context.session_id, expires_at=context.expires_at))
+        record_audit_log(
+            db,
+            action="user_logout",
+            target_type="user",
+            target_id=context.user.id,
+            actor=context.user.email,
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Could not revoke session") from None
     return {"logged_out": True}
 
 
