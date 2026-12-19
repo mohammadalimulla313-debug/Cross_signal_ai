@@ -109,10 +109,6 @@ def generate_case_pdf(
         if any(rid in json.loads(c.report_ids_json or "[]") for rid in rep_ids)
     ] if rep_ids else []
 
-    graph_data = build_evidence_graph(db, limit_reports=len(rep_ids) or 1) if rep_ids else {
-        "stats": {"node_count": 0, "edge_count": 0, "connected_components": 0}
-    }
-
     settings = get_settings()
     out_path = resolve_safe_path(settings.export_dir, f"{case.case_uid}_report.pdf")
 
@@ -211,6 +207,7 @@ def generate_case_pdf(
         story.append(Spacer(1, 8))
         story.append(Paragraph("6. Evidence Graph & Chronological Timeline Summary", h2))
         if "graph" in selected_sections:
+            graph_data = build_evidence_graph(db, explicit_report_ids=rep_ids)
             story.append(
                 Paragraph(
                     f"Graph nodes: {graph_data['stats'].get('node_count', 0)}, "
