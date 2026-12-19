@@ -217,7 +217,7 @@ def decide_relationship(
         db,
         relationship_id,
         decision=dec,
-        analyst_name=payload.analyst_name or user.full_name,
+        analyst=user,
         reason=payload.reason,
         notes=payload.notes,
     )

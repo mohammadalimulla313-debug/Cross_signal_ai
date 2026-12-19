@@ -28,7 +28,10 @@ class RelationshipEvidenceOut(BaseModel):
 
 class AnalystDecisionRequest(BaseModel):
     decision: str = Field(..., description="confirmed | rejected | needs_review")
-    analyst_name: str = Field(default="Lead Investigator", min_length=1, max_length=128)
+    analyst_name: Optional[str] = Field(
+        default=None, min_length=1, max_length=128,
+        description="Legacy input, ignored. The authenticated account identifies the analyst.",
+    )
     reason: str = Field(..., min_length=3, max_length=2000)
     notes: str = Field(default="", max_length=4000)
 

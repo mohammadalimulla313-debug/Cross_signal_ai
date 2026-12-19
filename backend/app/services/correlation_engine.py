@@ -23,6 +23,7 @@ from ..models import (
     SystemSetting,
     ThreatIntelligenceResult,
     TimelineEvent,
+    User,
 )
 from ..utils.scoring import clamp_unit, compute_weighted_relationship_score, normalize_priority_tier
 from .audit_service import record_audit_log
@@ -414,7 +415,7 @@ def record_analyst_decision(
     relationship_id: int,
     *,
     decision: str,
-    analyst_name: str,
+    analyst: User,
     reason: str,
     notes: str = "",
 ) -> Relationship:
@@ -427,6 +428,7 @@ def record_analyst_decision(
     rel.status = decision
     rel.updated_at = datetime.now(timezone.utc)
 
+    analyst_name = analyst.full_name.strip() or analyst.email
     dec_row = AnalystDecision(
         relationship_id=rel.id,
         analyst_name=analyst_name,
@@ -444,7 +446,7 @@ def record_analyst_decision(
             date_source="analyst_decision",
             event_timestamp=datetime.now(timezone.utc),
             title=f"Analyst marked pair #{rel.id} as '{decision}' (was '{prev}')",
-            details=f"Analyst={analyst_name}. Reason: {reason}",
+            details=f"Analyst={analyst_name} (user #{analyst.id}). Reason: {reason}",
         )
     )
     record_audit_log(
@@ -452,8 +454,8 @@ def record_analyst_decision(
         action="analyst_decision_recorded",
         target_type="relationship",
         target_id=rel.id,
-        actor=analyst_name,
-        details={"previous_decision": prev, "decision": decision, "reason": reason},
+        actor=analyst.email,
+        details={"analyst_id": analyst.id, "previous_decision": prev, "decision": decision, "reason": reason},
     )
     db.commit()
     db.refresh(rel)
