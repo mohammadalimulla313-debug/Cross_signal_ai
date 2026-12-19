@@ -7,9 +7,10 @@ import math
 import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -102,7 +103,10 @@ def run_cross_channel_correlation(
         "threat_intel": cfg["weight_threat_intel"],
     }
 
-    q = db.query(Report)
+    # The current workspace is the session's database. Selection filters narrow
+    # the pairs to compare, while both rarity counts use the full population.
+    population = db.query(Report)
+    q = population
     if report_ids:
         q = q.filter(Report.id.in_(report_ids))
     if dataset_classification and dataset_classification in ("public", "synthetic"):
@@ -122,17 +126,24 @@ def run_cross_channel_correlation(
         .all()
     )
 
-    total_reports_in_db = max(1, db.query(Report).count())
+    total_reports_in_db = population.count()
+    # Restrict the indicators to those of interest, not the reports counted.
+    selected_entities = select(ReportEntity.entity_id).where(ReportEntity.report_id.in_(rep_ids))
+    entity_doc_freq = dict(
+        population.join(ReportEntity, ReportEntity.report_id == Report.id)
+        .filter(ReportEntity.entity_id.in_(selected_entities))
+        .with_entities(ReportEntity.entity_id, func.count(Report.id.distinct()))
+        .group_by(ReportEntity.entity_id)
+        .all()
+    )
     report_entities_map: Dict[int, Dict[int, Entity]] = defaultdict(dict)
     report_entity_excerpts: Dict[Tuple[int, int], str] = {}
-    entity_doc_freq: Dict[int, Set[int]] = defaultdict(set)
 
     for link, ent in links:
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
         if ent.entity_type in ("url", "domain", "phone", "email", "organisation"):
             report_entities_map[link.report_id][ent.id] = ent
             report_entity_excerpts[(link.report_id, ent.id)] = link.supporting_excerpt
-            entity_doc_freq[ent.id].add(link.report_id)
 
     # Precompute semantic similarity matrix across all selected reports
     texts = [r.preprocessed_text or r.original_content for r in reports]
@@ -161,7 +172,14 @@ def run_cross_channel_correlation(
                 "retrieved_at": row.retrieved_at,
             }
 
-    saved_ids: List[int] = []
+    existing_pairs = {
+        (rel.report_a_id, rel.report_b_id): rel
+        for rel in db.query(Relationship).filter(
+            Relationship.report_a_id.in_(rep_ids), Relationship.report_b_id.in_(rep_ids)
+        )
+    }
+    saved: List[Relationship] = []
+    refreshed_ids: List[int] = []
     pairs_evaluated = 0
 
     for i in range(len(reports)):
@@ -191,7 +209,7 @@ def run_cross_channel_correlation(
             for eid in shared_ids:
                 ent = ents_a[eid]
                 all_matched_entities.append(ent)
-                df = max(1, len(entity_doc_freq.get(eid, set())))
+                df = entity_doc_freq[eid]
                 raw_idf = math.log(1.0 + total_reports_in_db / (1.0 + df)) / math.log(1.0 + total_reports_in_db)
                 if ent.is_common_indicator:
                     raw_idf *= 0.15  # Discount common public brands, toll-free numbers & URL shorteners
@@ -292,11 +310,7 @@ def run_cross_channel_correlation(
                 f"Requires analyst verification before confirmation."
             )
 
-            existing = (
-                db.query(Relationship)
-                .filter(Relationship.report_a_id == rep_a.id, Relationship.report_b_id == rep_b.id)
-                .first()
-            )
+            existing = existing_pairs.get((rep_a.id, rep_b.id))
             if existing is None:
                 rel = Relationship(
                     report_a_id=rep_a.id,
@@ -317,7 +331,6 @@ def run_cross_channel_correlation(
                     semantic_model_version=semantic_version,
                 )
                 db.add(rel)
-                db.flush()
             else:
                 rel = existing
                 rel.channel_pair = channel_pair
@@ -336,16 +349,13 @@ def run_cross_channel_correlation(
                 rel.counter_evidence_json = json.dumps(counter_evidence)
                 rel.temporal_details_json = json.dumps(temporal)
                 rel.semantic_model_version = semantic_version
-                db.query(RelationshipEvidence).filter(
-                    RelationshipEvidence.relationship_id == rel.id
-                ).delete()
-                db.flush()
+                refreshed_ids.append(rel.id)
 
             # Store granular evidence provenance
             for c_key, (ent, r_weight) in dedup_shared.items():
                 db.add(
                     RelationshipEvidence(
-                        relationship_id=rel.id,
+                        relationship_ref=rel,
                         evidence_type="shared_entity",
                         indicator_value=f"{ent.entity_type}:{ent.normalized_value}",
                         entity_id=ent.id,
@@ -362,7 +372,7 @@ def run_cross_channel_correlation(
 
             db.add(
                 RelationshipEvidence(
-                    relationship_id=rel.id,
+                    relationship_ref=rel,
                     evidence_type="semantic",
                     indicator_value=semantic_version,
                     weight_contribution=round(semantic_sim * weights["semantic"], 4),
@@ -372,7 +382,7 @@ def run_cross_channel_correlation(
             )
             db.add(
                 RelationshipEvidence(
-                    relationship_id=rel.id,
+                    relationship_ref=rel,
                     evidence_type="temporal",
                     indicator_value=temporal.get("note", ""),
                     weight_contribution=round(temporal_score * weights["temporal"], 4),
@@ -383,7 +393,7 @@ def run_cross_channel_correlation(
             for hit in ti_hits:
                 db.add(
                     RelationshipEvidence(
-                        relationship_id=rel.id,
+                        relationship_ref=rel,
                         evidence_type="threat_intel",
                         indicator_value=hit["indicator"],
                         weight_contribution=round(weights["threat_intel"], 4),
@@ -392,7 +402,17 @@ def run_cross_channel_correlation(
                     )
                 )
 
-            saved_ids.append(rel.id)
+            saved.append(rel)
+
+    # Replace evidence only for rescored pairs. Keep new rows pending until
+    # old ones are deleted, and bound the parameter count for SQLite.
+    with db.no_autoflush:
+        for start in range(0, len(refreshed_ids), 500):
+            db.query(RelationshipEvidence).filter(
+                RelationshipEvidence.relationship_id.in_(refreshed_ids[start:start + 500])
+            ).delete()
+    db.flush()
+    saved_ids = [rel.id for rel in saved]
 
     record_audit_log(
         db,
