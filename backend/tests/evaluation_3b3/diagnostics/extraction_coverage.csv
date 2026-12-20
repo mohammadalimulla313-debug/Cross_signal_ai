@@ -1,0 +1,51 @@
+family,sample,expected_type,expected_span,partial,found,entities
+Indian shape,9876501234,phone,9876501234,0,1,"[[""phone"", ""9876501234"", ""nanp:9876501234"", ""regex_phone""]]"
+Indian shape,98765 01234,phone,98765 01234,0,0,[]
+Indian shape,98765-01234,phone,98765-01234,0,0,[]
+Indian shape,987 650 1234,phone,987 650 1234,0,1,"[[""phone"", ""987 650 1234"", ""nanp:9876501234"", ""regex_phone""]]"
+Indian shape,+91 9876501234,phone,+91 9876501234,0,1,"[[""phone"", ""+91 9876501234"", ""+919876501234"", ""regex_phone""]]"
+Indian shape,+91 98765 01234,phone,+91 98765 01234,0,0,[]
+Indian shape,+91 98765-01234,phone,+91 98765-01234,0,0,[]
+Indian shape,+91 987 650 1234,phone,+91 987 650 1234,0,1,"[[""phone"", ""+91 987 650 1234"", ""+919876501234"", ""regex_phone""]]"
+dummy leading zeros,0000012345,phone,0000012345,0,1,"[[""phone"", ""0000012345"", ""nanp:0000012345"", ""regex_phone""]]"
+dummy leading zeros,00000 12345,phone,00000 12345,0,0,[]
+dummy leading zeros,00000-12345,phone,00000-12345,0,0,[]
+dummy leading zeros,000 001 2345,phone,000 001 2345,0,1,"[[""phone"", ""000 001 2345"", ""nanp:0000012345"", ""regex_phone""]]"
+dummy leading zeros,+91 0000012345,phone,+91 0000012345,0,1,"[[""phone"", ""+91 0000012345"", ""+910000012345"", ""regex_phone""]]"
+dummy leading zeros,+91 00000 12345,phone,+91 00000 12345,0,0,[]
+dummy leading zeros,+91 00000-12345,phone,+91 00000-12345,0,0,[]
+dummy leading zeros,+91 000 001 2345,phone,+91 000 001 2345,0,1,"[[""phone"", ""+91 000 001 2345"", ""+910000012345"", ""regex_phone""]]"
+bare host,example.org,domain,example.org,0,1,"[[""domain"", ""example.org"", ""example.org"", ""url_host_derivation""], [""url"", ""example.org"", ""http://example.org"", ""regex_url""]]"
+schemeless path,example.org/case,url,example.org/case,0,1,"[[""domain"", ""example.org"", ""example.org"", ""url_host_derivation""], [""url"", ""example.org/case"", ""http://example.org/case"", ""regex_url""]]"
+complete URL,https://example.org/case,url,https://example.org/case,0,1,"[[""domain"", ""example.org"", ""example.org"", ""url_host_derivation""], [""url"", ""https://example.org/case"", ""https://example.org/case"", ""regex_url""]]"
+bare host,example.in,domain,example.in,0,0,[]
+schemeless path,example.in/case,url,example.in/case,0,0,[]
+complete URL,https://example.in/case,url,https://example.in/case,0,1,"[[""domain"", ""example.in"", ""example.in"", ""url_host_derivation""], [""url"", ""https://example.in/case"", ""https://example.in/case"", ""regex_url""]]"
+bare host,lab.example.org,domain,lab.example.org,1,0,"[[""domain"", ""example.org"", ""example.org"", ""url_host_derivation""], [""url"", ""example.org"", ""http://example.org"", ""regex_url""]]"
+schemeless path,lab.example.org/case,url,lab.example.org/case,1,0,"[[""domain"", ""example.org"", ""example.org"", ""url_host_derivation""], [""url"", ""example.org/case"", ""http://example.org/case"", ""regex_url""]]"
+complete URL,https://lab.example.org/case,url,https://lab.example.org/case,0,1,"[[""domain"", ""lab.example.org"", ""lab.example.org"", ""url_host_derivation""], [""url"", ""https://lab.example.org/case"", ""https://lab.example.org/case"", ""regex_url""]]"
+bare host,lab.example.in,domain,lab.example.in,0,0,[]
+schemeless path,lab.example.in/case,url,lab.example.in/case,0,0,[]
+complete URL,https://lab.example.in/case,url,https://lab.example.in/case,0,1,"[[""domain"", ""lab.example.in"", ""lab.example.in"", ""url_host_derivation""], [""url"", ""https://lab.example.in/case"", ""https://lab.example.in/case"", ""regex_url""]]"
+bare host,lab.example.co.in,domain,lab.example.co.in,1,0,"[[""domain"", ""example.co"", ""example.co"", ""url_host_derivation""], [""url"", ""example.co"", ""http://example.co"", ""regex_url""]]"
+schemeless path,lab.example.co.in/case,url,lab.example.co.in/case,1,0,"[[""domain"", ""example.co"", ""example.co"", ""url_host_derivation""], [""url"", ""example.co"", ""http://example.co"", ""regex_url""]]"
+complete URL,https://lab.example.co.in/case,url,https://lab.example.co.in/case,0,1,"[[""domain"", ""lab.example.co.in"", ""lab.example.co.in"", ""url_host_derivation""], [""url"", ""https://lab.example.co.in/case"", ""https://lab.example.co.in/case"", ""regex_url""]]"
+bare host,lab.invalid,domain,lab.invalid,0,0,[]
+schemeless path,lab.invalid/case,url,lab.invalid/case,0,0,[]
+complete URL,https://lab.invalid/case,url,https://lab.invalid/case,0,1,"[[""domain"", ""lab.invalid"", ""lab.invalid"", ""url_host_derivation""], [""url"", ""https://lab.invalid/case"", ""https://lab.invalid/case"", ""regex_url""]]"
+mailbox,case@example.org,email,case@example.org,0,1,"[[""email"", ""case@example.org"", ""case@example.org"", ""regex_email""], [""domain"", ""example.org"", ""example.org"", ""email_domain_derivation""]]"
+mailbox,case@lab.invalid,email,case@lab.invalid,0,1,"[[""email"", ""case@lab.invalid"", ""case@lab.invalid"", ""regex_email""], [""domain"", ""lab.invalid"", ""lab.invalid"", ""email_domain_derivation""]]"
+UPI-style,Pay sample42@demo,upi,sample42@demo,0,0,[]
+UPI-style,UPI: sample42@lab.invalid,upi,sample42@lab.invalid,0,0,"[[""email"", ""sample42@lab.invalid"", ""sample42@lab.invalid"", ""regex_email""], [""domain"", ""lab.invalid"", ""lab.invalid"", ""email_domain_derivation""]]"
+label,Reference RX83TL9,campaign_reference,RX83TL9,0,1,"[[""campaign_reference"", ""RX83TL9"", ""RX83TL9"", ""reference_label""]]"
+label,Application ID RX83TL9,campaign_reference,RX83TL9,0,1,"[[""campaign_reference"", ""RX83TL9"", ""RX83TL9"", ""reference_label""]]"
+label,Slip RX83TL9,campaign_reference,RX83TL9,0,0,[]
+label,Manifest RX83TL9,campaign_reference,RX83TL9,0,0,[]
+label,Consignment RX83TL9,campaign_reference,RX83TL9,0,0,[]
+label,Token RX83TL9,campaign_reference,RX83TL9,0,0,[]
+label,Quote RX83TL9,campaign_reference,RX83TL9,0,1,"[[""campaign_reference"", ""RX83TL9"", ""RX83TL9"", ""reference_instruction""]]"
+separator,Payment ref RX-83TL9,campaign_reference,RX-83TL9,0,1,"[[""campaign_reference"", ""RX-83TL9"", ""RX-83TL9"", ""reference_label""]]"
+separator,Payment ref RX_83TL9,campaign_reference,RX_83TL9,0,1,"[[""campaign_reference"", ""RX_83TL9"", ""RX-83TL9"", ""reference_label""]]"
+separator,Payment ref RX–83TL9,campaign_reference,RX–83TL9,0,1,"[[""campaign_reference"", ""RX–83TL9"", ""RX-83TL9"", ""reference_label""]]"
+separator,Payment ref RX/83TL9,campaign_reference,RX/83TL9,0,0,[]
+separator,Payment ref RX 83TL9,campaign_reference,RX 83TL9,0,0,[]
