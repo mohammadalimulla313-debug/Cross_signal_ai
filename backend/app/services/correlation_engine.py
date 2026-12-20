@@ -182,12 +182,25 @@ def run_cross_channel_correlation(
     )
     report_entities_map: Dict[int, Dict[int, Entity]] = defaultdict(dict)
     report_entity_excerpts: Dict[Tuple[int, int], str] = {}
+    reference_sources = {}
+    frequent_refs = set()
 
     indicator_words = defaultdict(set)
     for link, ent in links:
         indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
-        if ent.entity_type in ("url", "domain", "phone", "email", "organisation"):
+        if ent.entity_type == "campaign_reference":
+            key = (link.report_id, ent.id)
+            # Prefer an explicit label over an instruction on repeated mentions.
+            if key in reference_sources and reference_sources[key]["method"] == "reference_label":
+                continue
+            reference_sources[key] = dict(original=link.original_value, start=link.start_offset,
+                                          end=link.end_offset, method=link.extraction_method)
+            df = entity_doc_freq[ent.id]
+            # Avoid treating one pair as widespread in a small population.
+            if df >= 4 and df * 10 >= total_reports_in_db:
+                frequent_refs.add(ent.id)
+        if ent.entity_type in ("url", "domain", "phone", "email", "organisation", "campaign_reference"):
             report_entities_map[link.report_id][ent.id] = ent
             report_entity_excerpts[(link.report_id, ent.id)] = link.supporting_excerpt
 
@@ -258,6 +271,20 @@ def run_cross_channel_correlation(
 
             existing = existing_pairs.get((rep_a.id, rep_b.id))
             shared_ids = set(ents_a.keys()).intersection(ents_b.keys())
+            reference_details = {}
+            for eid in list(shared_ids):
+                if ents_a[eid].entity_type != "campaign_reference":
+                    continue
+                left = reference_sources[rep_a.id, eid]
+                right = reference_sources[rep_b.id, eid]
+                if "reference_label" not in (left["method"], right["method"]):
+                    shared_ids.remove(eid)
+                    continue
+                reference_details[eid] = dict(
+                    normalized=ents_a[eid].normalized_value, document_frequency=entity_doc_freq[eid],
+                    population=total_reports_in_db, frequent=eid in frequent_refs,
+                    source_a=left, source_b=right,
+                )
             semantic_sim = clamp_unit(float(sim_matrix[i, j]))
 
             # Skip weak pairs early if no shared entities and low semantic similarity
@@ -273,7 +300,7 @@ def run_cross_channel_correlation(
                 all_matched_entities.append(ent)
                 df = entity_doc_freq[eid]
                 raw_idf = math.log(1.0 + total_reports_in_db / (1.0 + df)) / math.log(1.0 + total_reports_in_db)
-                if ent.is_common_indicator:
+                if ent.is_common_indicator or eid in frequent_refs:
                     raw_idf *= 0.15  # Discount common public brands, toll-free numbers & URL shorteners
                 if ent.entity_type == "organisation":
                     raw_idf *= 0.65
@@ -284,7 +311,8 @@ def run_cross_channel_correlation(
             # Exact entity contribution (with anti-common-indicator guard)
             common_only = False
             if dedup_shared:
-                strong_count = sum(1 for ent, _ in dedup_shared.values() if not ent.is_common_indicator)
+                strong_count = sum(1 for ent, _ in dedup_shared.values()
+                                   if not ent.is_common_indicator and ent.id not in frequent_refs)
                 common_only = strong_count == 0
                 if common_only:
                     exact_score = clamp_unit(0.16 * min(2, len(dedup_shared)))
@@ -323,7 +351,9 @@ def run_cross_channel_correlation(
             # Keep scoring observable even for blocked pairs. Time and the
             # discounted indicators cannot supply independent corroboration.
             weak_only = bool(dedup_shared) and not any(
-                _distinctive(ent) for ent, _ in dedup_shared.values()
+                _distinctive(ent) or (ent.id in reference_details and ent.id not in frequent_refs
+                                      and not ent.is_common_indicator)
+                for ent, _ in dedup_shared.values()
             )
             diagnostic = False
             script_reason = ""
@@ -338,6 +368,8 @@ def run_cross_channel_correlation(
                     common_blocked += int(weak_only)
                     reason = ("Common indicators without independent corroboration" if weak_only
                               else "Insufficient distinctive shared text")
+                    if reference_details:
+                        reason += " (frequent reference requires independent support)"
                     exclude(existing, reason)
                     # Zero-cutoff score inspections retain duplicate scores without
                     # promoting generic duplicates or rewriting reviewed history.
@@ -359,7 +391,7 @@ def run_cross_channel_correlation(
 
             if weak_only:
                 counter_evidence.append(
-                    "Shared organisations or public indicators alone are insufficient to link campaigns."
+                    "Shared organisations, public indicators or frequent references alone are insufficient to link campaigns."
                 )
             if not dedup_shared:
                 counter_evidence.append("No shared concrete infrastructure (domain, URL, phone, or email) observed.")
@@ -405,6 +437,10 @@ def run_cross_channel_correlation(
 
             if script_reason:
                 explanation += " " + script_reason
+            for ref in reference_details.values():
+                role = "frequent, discounted" if ref["frequent"] else "distinctive contextual match"
+                explanation += (f" Reference {ref['normalized']} appears in {ref['document_frequency']}"
+                                f" of {total_reports_in_db} reports ({role}, explicit label present).")
             if existing is None:
                 rel = Relationship(
                     report_a_id=rep_a.id,
@@ -462,6 +498,7 @@ def run_cross_channel_correlation(
                             "is_common_indicator": ent.is_common_indicator,
                             "excerpt_a": report_entity_excerpts.get((rep_a.id, ent.id), ""),
                             "excerpt_b": report_entity_excerpts.get((rep_b.id, ent.id), ""),
+                            **reference_details.get(ent.id, {}),
                         }),
                     )
                 )

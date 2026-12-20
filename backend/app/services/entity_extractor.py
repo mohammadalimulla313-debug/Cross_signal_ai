@@ -64,8 +64,40 @@ def _excerpt(text: str, start: int, end: int, radius: int = 45) -> str:
     return snippet
 
 
+_REFERENCE = re.compile(
+    r"\b(?:(?P<label>ref(?:erence)?|file|incident|docket|"
+    r"(?:application|payment|transaction|transfer|campaign|claim|case|ticket|booking)"
+    r"[ \t]+(?:ref(?:erence)?|id|number|no|code))|"
+    r"(?:quote|mention|use|cite|provide)(?!\s+(?:ref(?:erence)?|file|application|payment|case)\b))"
+    r"\b\.?(?:[ \t]+(?:id|number|no\.?|is)\b)?[ \t]*[:#=]?[ \t]*#?[ \t]*"
+    r"(?P<value>[a-z0-9]{2,24}(?:[ \t]*[-‐‑‒–—_][ \t]*[a-z0-9]{2,12}){0,2})"
+    r"(?![\w@/‐‑‒–—-]|\.[a-z0-9])", re.I | re.ASCII)
+_EXCLUDED_CONTEXT = re.compile(
+    r"\b(?:otp|pin|verification|verify|one[- ]time|passcode|password|authentication|"
+    r"postal|postcode|zip|branch|department|employee|form|tax|routing|sort|swift)"
+    r"(?:\s+(?:code|id|number))?\s*[:#-]?\s*$", re.I)
+_AUTH_SUFFIX = re.compile(
+    r"\s+(?:(?:is|as)\s+)?(?:your\s+)?(?:otp|pin|passcode|verification code|one[- ]time code)\b", re.I)
+
+
+def _valid_reference(raw: str) -> bool:
+    value, _ = normalize_entity("campaign_reference", raw)
+    compact = value.replace("-", "")
+    if not 6 <= len(compact) <= 24 or len(set(compact)) < 4:
+        return False
+    if re.fullmatch(r"(?:[A-Z]{1,4}\d+|\d+[A-Z]{1,3}|[A-Z]\d[A-Z]\d[A-Z]\d|"
+                    r"[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}|\d{8}T\d{6}Z?)", compact):
+        return False
+    if re.match(r"^(?:REF|CASE|FILE|FORM|TEST|CODE|TEMP|DEPT|OTP|PIN|ISO|USD|EUR|GBP|INR)\d", compact):
+        return False
+    if compact.isalpha():
+        # Alphabetic identifiers need a short consonant acronym component.
+        return any(re.fullmatch(r"[B-DF-HJ-NP-TV-Z]{2,4}", part) for part in value.split("-"))
+    return sum(c.isalpha() for c in compact) >= 2 and not re.search(r"\d{7}", compact)
+
+
 def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
-    """Extract URLs, domains, phones, emails, organisations, dates, and amounts with offsets."""
+    """Extract technical entities and contextual references with source offsets."""
     if not text:
         return []
 
@@ -150,6 +182,22 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
                 add_hit("amount", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.80)
             elif ent.label_ == "DATE":
                 add_hit("date", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.78)
+
+    occupied = sorted((hit["start_offset"], hit["end_offset"]) for hit in found)
+    cursor = 0
+    for match in _REFERENCE.finditer(text):
+        start, end = match.span("value")
+        raw = match["value"]
+        if _EXCLUDED_CONTEXT.search(text[max(0, match.start()-40):match.start()]):
+            continue
+        if _AUTH_SUFFIX.match(text, end) or not _valid_reference(raw):
+            continue
+        while cursor < len(occupied) and occupied[cursor][1] <= start:
+            cursor += 1
+        if cursor < len(occupied) and occupied[cursor][0] < end:
+            continue
+        method = "reference_label" if match["label"] else "reference_instruction"
+        add_hit("campaign_reference", raw, start, end, method, None)
 
     found.sort(key=lambda item: (item["start_offset"], item["entity_type"]))
     return found

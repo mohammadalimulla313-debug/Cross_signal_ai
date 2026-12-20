@@ -163,6 +163,8 @@ def normalize_amount(raw_amount: str) -> Tuple[str, bool]:
 def normalize_entity(entity_type: str, raw_value: str) -> Tuple[str, bool]:
     """Dispatch normalization strictly by entity_type (never merging distinct types)."""
     et = entity_type.lower()
+    if et == "campaign_reference":
+        return re.sub(r"\s*[-‐‑‒–—_]\s*", "-", raw_value.strip()).upper(), False
     if et == "url":
         return normalize_url(raw_value)
     if et == "domain":
