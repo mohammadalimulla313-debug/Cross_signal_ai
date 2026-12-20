@@ -1,0 +1,29 @@
+{
+  "campaign_reports": 90,
+  "campaigns": 30,
+  "campaigns_by_channel_count": {
+    "1": 6,
+    "2": 6,
+    "3": 18
+  },
+  "channels": {
+    "call_transcript": 40,
+    "email": 40,
+    "sms": 40
+  },
+  "created": "2026-12-20",
+  "declaration": "Entirely fictional. No real case or personal data.",
+  "pairs": 7140,
+  "related": 90,
+  "reports": 120,
+  "seed": 3332026,
+  "sha256": {
+    "ground_truth.csv": "56453d3f99f4d84dbce6f1ff046c4e5c7b133dc8a49c391a2af0cc88be1c1ef0",
+    "membership.csv": "2ffe4394ba29a186619360d9781360158f21aef8677a61adf01fb885e063561a",
+    "reports.csv": "b7248d2f364d3959222c2abeb68ee4fc42d484fd5b58c97b138b1f4f99c3ddb8"
+  },
+  "standalone_legitimate": 30,
+  "synthetic": true,
+  "unrelated": 7050,
+  "version": "3B.3A-1.0"
+}
