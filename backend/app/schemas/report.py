@@ -67,6 +67,7 @@ class ClassificationPredictRequest(BaseModel):
 
 
 class ClassificationPredictResponse(BaseModel):
+    confidence: Optional[float] = None
     available: bool
     predicted_label: Optional[str] = None
     suspicious_probability: Optional[float] = None

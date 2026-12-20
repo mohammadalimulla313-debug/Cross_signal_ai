@@ -1,0 +1,5 @@
+# Independent Batch 2 corpus
+
+Version batch2-1 was authored and frozen before production edits. 45 invented incidents have one email, SMS and call each. The first 30 authored trios span English, Hindi and Romanised mixed Hindi/English. The other 15 use one language per trio. Each language and channel has 60 reports including 15 standalone communications. Language means dominant language, with mixed Romanised examples labelled Hinglish. Timestamps and opaque keys were sampled independently of membership (Python Random seed 24062). All details are synthetic format examples. Do not dial numbers, visit URLs or use handles.
+
+Keep membership.csv and ground_truth.csv outside the prediction process. Empty membership denotes independent legitimate messages. Only identical nonempty memberships are positive. Run validate.py for checksums and exhaustive label reconstruction. There are 135 positives among 16,110 pairs. The texts were authored by the implementing assistant, not external annotators. This is a held-out synthetic exercise, not field validation.

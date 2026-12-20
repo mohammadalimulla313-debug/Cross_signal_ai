@@ -1,0 +1,10 @@
+{
+  "version": "batch2-1",
+  "seed": 24062,
+  "synthetic": true,
+  "sha256": {
+    "reports.csv": "692a407c64c467e53907f035d1a668431937a9dd0bf4ebb5c5481d09590f1612",
+    "membership.csv": "999b8a4fb17351cf75f7fd77e46a91d57b234fce7ea4714124a1421332a8035a",
+    "ground_truth.csv": "593d11e29260fd021a9f404ea646b9992060de5e30d4e5bb56f2fdc57add74a1"
+  }
+}

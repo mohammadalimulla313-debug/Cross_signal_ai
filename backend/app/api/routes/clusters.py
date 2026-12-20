@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ...core.permissions import require_roles
 from ...database import get_db
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/clusters", tags=["clusters"])
 
 @router.get("")
 def list_clusters(db: Session = Depends(get_db)) -> Dict[str, Any]:
-    rows = db.query(Cluster).order_by(Cluster.updated_at.desc()).all()
+    rows = db.query(Cluster).options(selectinload(Cluster.report_links)).order_by(Cluster.updated_at.desc()).all()
     return {
         "total": len(rows),
         "items": [serialize_cluster(db, c) for c in rows],

@@ -6,7 +6,7 @@ import json
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ...core.permissions import get_current_user, require_roles
 from ...core.security import rate_limit_expensive
@@ -33,14 +33,14 @@ from ...utils.validators import ALLOWED_DECISIONS
 router = APIRouter(prefix="/correlation", tags=["correlation"])
 
 
-def _serialize_relationship(db: Session, rel: Relationship, include_evidence: bool = False) -> Dict[str, Any]:
-    rep_a = db.query(Report).filter(Report.id == rel.report_a_id).first()
-    rep_b = db.query(Report).filter(Report.id == rel.report_b_id).first()
+def _serialize_relationship(db: Session, rel: Relationship, include_evidence: bool = False, reports=None) -> Dict[str, Any]:
+    rep_a = db.get(Report, rel.report_a_id) if reports is None else reports.get(rel.report_a_id)
+    rep_b = db.get(Report, rel.report_b_id) if reports is None else reports.get(rel.report_b_id)
 
     ev_items = []
     decs = []
     if include_evidence:
-        ev_rows = (
+        ev_rows = rel.evidence_items if reports is not None else (
             db.query(RelationshipEvidence)
             .filter(RelationshipEvidence.relationship_id == rel.id)
             .all()
@@ -57,7 +57,7 @@ def _serialize_relationship(db: Session, rel: Relationship, include_evidence: bo
             ).model_dump()
             for ev in ev_rows
         ]
-        dec_rows = (
+        dec_rows = sorted(rel.decisions, key=lambda d: d.decided_at, reverse=True) if reports is not None else (
             db.query(AnalystDecision)
             .filter(AnalystDecision.relationship_id == rel.id)
             .order_by(AnalystDecision.decided_at.desc())
@@ -177,12 +177,15 @@ def list_correlation_results(
         q = q.filter(Relationship.channel_pair == channel_pair)
 
     total = q.count()
-    rows = q.order_by(Relationship.overall_score.desc()).offset(offset).limit(limit).all()
+    rows = (q.options(selectinload(Relationship.evidence_items), selectinload(Relationship.decisions))
+            .order_by(Relationship.overall_score.desc()).offset(offset).limit(limit).all())
+    ids = {rid for r in rows for rid in (r.report_a_id, r.report_b_id)}
+    reports = {r.id: r for r in db.query(Report).filter(Report.id.in_(ids))} if ids else {}
     return {
         "total": total,
         "limit": limit,
         "offset": offset,
-        "items": [_serialize_relationship(db, rel, include_evidence=True) for rel in rows],
+        "items": [_serialize_relationship(db, rel, include_evidence=True, reports=reports) for rel in rows],
     }
 
 

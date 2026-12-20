@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     environment: str = "development"
     # Empty keeps unqualified numbers local. Set IN for an Indian workspace.
     default_phone_region: str = ""
+    semantic_provider: str = "tfidf"
+    semantic_model_path: str = ""
+    spacy_model_path: str = ""
+    semantic_batch_size: int = 32
+    semantic_cache_size: int = 512
 
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'crosssignal.db').as_posix()}"
     upload_dir: str = str(BACKEND_DIR / "uploads")

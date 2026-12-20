@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from unicodedata import normalize
 from typing import Any, Dict, List
 
 import numpy as np
@@ -29,11 +30,12 @@ def predict_suspicious_message(text: str, top_k: int = 8) -> Dict[str, Any]:
     clf = bundle["classifier"]
     version_tag = bundle["version_tag"]
 
-    cleaned = preprocess_for_ml(text)
+    cleaned = normalize("NFKC", preprocess_for_ml(text)).casefold()
     vec = vectorizer.transform([cleaned])
     prob_suspicious = float(clf.predict_proba(vec)[0][1])
     predicted_label = "suspicious" if prob_suspicious >= 0.5 else "non_suspicious"
 
+    confidence = max(prob_suspicious, 1 - prob_suspicious)
     # Extract per-token contribution = tfidf_value * coef
     feature_names = vectorizer.get_feature_names_out()
     coefs = clf.coef_[0]
@@ -53,7 +55,7 @@ def predict_suspicious_message(text: str, top_k: int = 8) -> Dict[str, Any]:
     neg_terms = [f["feature"] for f in top_features if f["contribution"] < 0][:3]
     explanation = (
         f"TF-IDF + Logistic Regression ({version_tag}) predicted '{predicted_label}' "
-        f"with calibrated probability {prob_suspicious:.3f}. "
+        f"with model confidence {confidence:.3f} (uncalibrated). "
     )
     if pos_terms:
         explanation += f"Suspicious indicators: {', '.join(pos_terms)}. "
@@ -66,6 +68,7 @@ def predict_suspicious_message(text: str, top_k: int = 8) -> Dict[str, Any]:
         "predicted_label": predicted_label,
         "suspicious_probability": round(prob_suspicious, 4),
         "model_version": version_tag,
+        "confidence": round(confidence, 4),
         "top_features": top_features,
         "explanation": explanation,
     }

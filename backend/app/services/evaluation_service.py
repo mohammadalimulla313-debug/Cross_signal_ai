@@ -3,22 +3,52 @@
 from __future__ import annotations
 
 import json
-import math
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Set, Tuple
 
 import networkx as nx
-from sklearn.metrics import adjusted_rand_score, average_precision_score, f1_score, precision_score, recall_score
+from sklearn.metrics import adjusted_rand_score, average_precision_score, confusion_matrix, f1_score, precision_score, recall_score
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
+from ..database import Base
+
 from ..ml.evaluate import get_latest_model_metrics
-from ..models import SystemSetting
+from ..models import Relationship, SystemSetting
+from .correlation_engine import get_scoring_config, run_cross_channel_correlation
+from .file_processor import ingest_report_record
 from .audit_service import record_audit_log
 from .dataset_service import SYNTHETIC_CROSS_CHANNEL_CORPUS
 from .entity_extractor import extract_entities_from_text
 from .entity_normalizer import parse_timestamp_safe
 from .semantic_similarity import SEMANTIC_ENGINE
+
+
+def _production_links(items, config):
+    """Use an independent workspace and pass only operational inputs to ingestion."""
+    engine = create_engine("sqlite://")
+    try:
+        Base.metadata.create_all(engine)
+        with Session(engine) as workspace:
+            workspace.add(SystemSetting(key="scoring_config", value_json=json.dumps(config)))
+            ids = {}
+            for i, item in enumerate(items):
+                report = ingest_report_record(
+                    workspace, original_content=item["text"], channel=item["channel"],
+                    report_timestamp=parse_timestamp_safe(item["timestamp"]),
+                    filename="benchmark.txt", source_type="synthetic_dataset",
+                    dataset_classification="synthetic")
+                ids[report.id] = i
+            workspace.commit()
+            result = run_cross_channel_correlation(workspace, limit_reports=len(items))
+            if result["pairs_evaluated"] != len(items)*(len(items)-1)//2:
+                raise RuntimeError("Incomplete operational benchmark")
+            links = {(ids[r.report_a_id], ids[r.report_b_id])
+                     for r in workspace.query(Relationship).filter_by(status="candidate")}
+            return links, SEMANTIC_ENGINE.model_version
+    finally:
+        engine.dispose()
 
 
 def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
@@ -68,8 +98,8 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
     texts = [it["text"] for it in scam_items]
     sim_mat, sem_ver = SEMANTIC_ENGINE.compute_similarity_matrix(texts)
 
-    # Document frequencies over scam corpus
-    doc_freq: Dict[Tuple[str, str], int] = defaultdict(int)
+    config = get_scoring_config(db)
+    active, operational_version = _production_links(scam_items, config)
     item_entities: List[Set[Tuple[str, str, bool]]] = []
     for it in scam_items:
         ents = extract_entities_from_text(it["text"])
@@ -79,13 +109,12 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
             if e["entity_type"] in ("url", "domain", "phone", "email", "organisation")
         }
         item_entities.append(uniq)
-        for et, val, _ in uniq:
-            doc_freq[(et, val)] += 1
+
 
     y_true: List[int] = []
     scores_a: List[float] = []  # A: Exact shared-entity matching
     scores_b: List[float] = []  # B: Shared entities + semantic similarity
-    scores_c: List[float] = []  # C: Shared entities + rarity + semantic + temporal + TI signal
+    scores_c: List[float] = []  # C: persisted production decisions
     pair_labels_meta: List[Dict[str, Any]] = []
 
     n = len(scam_items)
@@ -110,33 +139,8 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
             sb = min(1.0, 0.55 * sa + 0.45 * sem)
             scores_b.append(round(sb, 4))
 
-            # Method C: Rarity-weighted shared entities + semantic + temporal + simulated TI boost for suspicious rare infra
-            strong_shared = [s for s in shared if not s[2]]
-            if strong_shared:
-                idf_vals = [
-                    math.log(1.0 + n / (1.0 + doc_freq[(s[0], s[1])])) / math.log(1.0 + n)
-                    for s in strong_shared
-                ]
-                rarity = max(idf_vals)
-                exact_c = min(1.0, 0.55 + 0.15 * len(strong_shared))
-            elif shared:
-                rarity = 0.08
-                exact_c = 0.15
-            else:
-                rarity = 0.0
-                exact_c = 0.0
-
-            ts_i = parse_timestamp_safe(scam_items[i]["timestamp"])
-            ts_j = parse_timestamp_safe(scam_items[j]["timestamp"])
-            temp_c = 0.0
-            if ts_i and ts_j:
-                dh = abs((ts_i - ts_j).total_seconds()) / 3600.0
-                if dh <= 72:
-                    temp_c = 1.0 - (dh / 72.0) * 0.6
-
-            ti_c = 1.0 if any(s[0] in ("domain", "url") and not s[2] for s in shared) else 0.0
-            sc = min(1.0, 0.36 * exact_c + 0.22 * rarity + 0.22 * sem + 0.12 * temp_c + 0.08 * ti_c)
-            scores_c.append(round(sc, 4))
+            sc = int((i, j) in active)
+            scores_c.append(sc)
 
             pair_labels_meta.append({
                 "i": i,
@@ -146,9 +150,10 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
                 "score_c": round(sc, 4),
             })
 
-    def eval_method(name: str, scores: List[float], threshold: float = 0.45) -> Dict[str, Any]:
-        preds = [1 if s >= threshold else 0 for s in scores]
-        pr_auc = float(average_precision_score(y_true, scores)) if sum(y_true) > 0 else 0.0
+    def eval_method(name: str, scores: List[float], threshold: float | None = 0.45) -> Dict[str, Any]:
+        preds = [int(s >= threshold) for s in scores] if threshold is not None else scores
+        pr_auc = round(float(average_precision_score(y_true, scores)), 4) if threshold is not None else None
+        tn, fp, fn, tp = confusion_matrix(y_true, preds, labels=[0, 1]).ravel().tolist()
         hn_fp = sum(
             1
             for idx, m in enumerate(pair_labels_meta)
@@ -161,22 +166,23 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
             "precision": round(float(precision_score(y_true, preds, zero_division=0)), 4),
             "recall": round(float(recall_score(y_true, preds, zero_division=0)), 4),
             "f1_score": round(float(f1_score(y_true, preds, zero_division=0)), 4),
-            "pr_auc": round(pr_auc, 4),
+            "pr_auc": pr_auc,
+            "confusion_matrix": dict(tp=tp, tn=tn, fp=fp, fn=fn),
             "hard_negative_fpr": round(hn_fp / hn_total, 4),
         }
 
     ablation = [
         eval_method("A: Exact Shared-Entity Matching", scores_a, threshold=0.45),
         eval_method("B: Shared Entities + Semantic Similarity", scores_b, threshold=0.45),
-        eval_method("C: Rarity-Weighted Entities + Semantic + Temporal + TI", scores_c, threshold=0.42),
+        eval_method("C: Operational correlation", scores_c, threshold=None),
     ]
 
-    # 3. Clustering Quality (Adjusted Rand Index + Pairwise F1 on Method C graph)
+    # 3. Connected components of direct operational predictions.
     G = nx.Graph()
     for idx in range(n):
         G.add_node(idx)
     for m in pair_labels_meta:
-        if m["score_c"] >= 0.42:
+        if m["score_c"]:
             G.add_edge(m["i"], m["j"])
     pred_cluster_labels = [0] * n
     for cid, comp in enumerate(nx.connected_components(G)):
@@ -191,7 +197,10 @@ def run_benchmark_evaluation(db: Session) -> Dict[str, Any]:
     result = {
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
         "benchmark_scope": "Synthetic Cross-Channel Benchmark (Positive Pairs + Hard Negatives)",
-        "semantic_model_version": sem_ver,
+        "semantic_model_version": operational_version,
+        "comparison_model_version": sem_ver,
+        "scoring_config": config,
+        "operational_predictions": sum(scores_c),
         "total_scam_reports": n,
         "total_pairs": len(y_true),
         "positive_pairs": sum(y_true),

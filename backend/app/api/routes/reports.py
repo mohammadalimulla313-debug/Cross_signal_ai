@@ -85,7 +85,7 @@ async def _ingest_file(
                 dataset_classification=dataset_classification,
                 metadata=item.get("metadata"),
                 report_timestamp=item.get("report_timestamp"),
-                scam_category=item.get("scam_category") or scam_category,
+                scam_category=scam_category if scam_category != "Uncategorized" else item.get("scam_category") or scam_category,
                 ground_truth_label=item.get("ground_truth_label"),
                 campaign_tag=item.get("campaign_tag"),
                 stored_file_path=stored_path,

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_left
+from pathlib import Path
+from ..config import get_settings
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -21,7 +23,8 @@ def _get_spacy_nlp():
     _SPACY_CHECKED = True
     try:
         import spacy
-        _SPACY_NLP = spacy.load("en_core_web_sm")
+        local = get_settings().spacy_model_path
+        _SPACY_NLP = spacy.load(Path(local) if local else "en_core_web_sm")
     except Exception:
         _SPACY_NLP = None
     return _SPACY_NLP
@@ -37,7 +40,8 @@ URL_RE = re.compile(
 UPI_RE = re.compile(r"(?<![\w.+-])[\w-]+(?:\.[\w-]+)*@[a-z][a-z0-9-]{1,30}(?![\w-]|\.\w)", re.I | re.ASCII)
 PAYMENT_CUE = re.compile(
     r"\b(?:upi|vpa|pay(?:ment)?|transfer|remit|send money|beneficiary|payee|deposit|"
-    r"merchant|collect request|bhejo|jama)\b", re.I)
+    r"merchant|collect request|bhejo|bhejna|bhejiye|bhugtaa?n|jamaa?|paying|paid|transferred)\b|"
+    r"(?:यूपीआई|भुगतान|जमा|भेजें|भेजो|भेजना|पैसे|राशि|शुल्क)", re.I)
 PHONE_RE = re.compile(r"(?<![\w+])" + PHONE_PATTERN + r"(?!\w)")
 _NON_PHONE = (
     r"(?:otp|pin|passcode|password|authentication|verification|security|one[- ]time|"
@@ -79,11 +83,14 @@ def _excerpt(text: str, start: int, end: int, radius: int = 45) -> str:
 
 
 _REFERENCE = re.compile(
-    r"\b(?:(?P<label>ref(?:erence)?|file|incident|docket|consignment|manifest|slip|document|"
+    r"(?<![a-z0-9_\u0900-\u0963])(?:(?P<label>ref(?:erence)?|file|incident|docket|consignment|manifest|slip|document|"
+    r"संदर्भ|रेफरेंस|आवेदन संख्या|शिकायत संख्या|भुगतान संदर्भ|"
+    r"(?:complaint|shipment|tracking|registration|enrolment|enrollment|clearance|dispatch)"
+    r"[ \t]+(?:ref(?:erence)?|id|number|no|code)|"
     r"(?:application|payment|transaction|transfer|campaign|claim|case|ticket|booking)"
     r"[ \t]+(?:ref(?:erence)?|id|number|no|code))|"
     r"(?:quote|mention|use|cite|provide)(?!\s+(?:ref(?:erence)?|file|application|payment|case)\b))"
-    r"\b\.?(?:[ \t]+(?:ref(?:erence)?|id|number|no|is|marked)\b\.?)?[ \t]*[:#=]?[ \t]*#?[ \t]*"
+    r"(?![a-z0-9_])\.?(?:[ \t]+(?:ref(?:erence)?|id|number|no|is|marked)\b\.?)?[ \t]*[:#=]?[ \t]*#?[ \t]*"
     r"(?P<value>[a-z0-9]{2,24}(?:[ \t]*[-‐‑‒–—_/][ \t]*[a-z0-9]{2,12}){1,2}|"
     r"[a-z]{2,6}[ \t]+[0-9][a-z0-9]{1,9}(?:[ \t]+(?-i:[A-Z]{2,3})\b)?|[a-z0-9]{2,24})"
     r"(?![\w@/‐‑‒–—-]|\.[a-z0-9])", re.I | re.ASCII)
@@ -163,7 +170,7 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
         scheme = re.match(r"https?://", m.group(), re.I)
         if not scheme and overlaps(address_spans, s, s+1):
             continue
-        raw_url = m.group().rstrip(".,;:!?]}")
+        raw_url = m.group().rstrip(".,;:!?]}।")
         if raw_url.count(")") > raw_url.count("("):
             raw_url = raw_url.removesuffix(")")
         url_for_parse = raw_url if scheme else f"http://{raw_url}"
@@ -191,7 +198,7 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
         if m.re is UPI_RE:
             context = re.split(r"[.!?;\n]", text[max(0, m.start()-64):m.start()])[-1]
             if (PAYMENT_CUE.search(context) and not re.search(r"\b(?:email|mail)\s*:?\s*$", context, re.I)
-                    or re.match(r"\s*\(?(?:UPI|VPA)\b", text[m.end():m.end()+20], re.I)):
+                    or re.match(r"\s*\(?(?:(?:UPI|VPA)\b|पर\s+(?:पैसे|भेज|जमा|भुगतान)|par\s+(?:bhej|pay|jama))", text[m.end():m.end()+26], re.I)):
                 add_hit("upi", m.group(), m.start(), m.end(), "context_upi", None)
             continue
         add_hit("email", m.group(), m.start(), m.end(), "regex_email", 0.98)

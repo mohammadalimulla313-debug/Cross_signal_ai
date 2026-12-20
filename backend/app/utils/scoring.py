@@ -29,12 +29,13 @@ def compute_weighted_relationship_score(
     weights: Dict[str, float],
 ) -> float:
     """Compute normalized [0, 1] heuristic relationship score from independent feature contributions."""
-    w_sum = sum(max(0.0, float(v)) for v in weights.values()) or 1.0
-    raw = (
-        exact_entity_score * weights.get("exact_entity", 0.36)
-        + rarity_score * weights.get("rarity", 0.22)
-        + semantic_score * weights.get("semantic", 0.22)
-        + temporal_score * weights.get("temporal", 0.12)
-        + threat_intel_score * weights.get("threat_intel", 0.08)
-    ) / w_sum
-    return clamp_unit(raw)
+    parts = weighted_components(dict(exact_entity=exact_entity_score, rarity=rarity_score,
+                                     semantic=semantic_score, temporal=temporal_score,
+                                     threat_intel=threat_intel_score), weights)
+    return clamp_unit(sum(parts.values()))
+
+
+def weighted_components(scores, weights):
+    """Single source for unrounded normalized score contributions."""
+    total = sum(weights.values())
+    return {name: score * weights[name] / total for name, score in scores.items()}

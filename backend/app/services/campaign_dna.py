@@ -8,19 +8,16 @@ import uuid
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-import networkx as nx
+from .campaign_graph import campaign_graph, group_inputs
 from sqlalchemy.orm import Session
 
 from ..core.exceptions import ResourceNotFoundError, ValidationFailedError
 from ..models import (
     CampaignCandidate,
     Entity,
-    Relationship,
     Report,
-    ReportEntity,
 )
 from .audit_service import record_audit_log
-from .semantic_similarity import SEMANTIC_ENGINE
 
 ACTION_PATTERNS: List[Tuple[str, re.Pattern[str]]] = [
     ("Credential / Account Verification Link", re.compile(r"\b(verify|confirm|reactivate|unlock|login|kyc|update account)\b", re.I)),
@@ -104,20 +101,7 @@ def _serialize_campaign(db: Session, camp: CampaignCandidate, include_reports: b
 
 def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "system") -> Dict[str, Any]:
     """Build Campaign DNA profiles from stored non-rejected cross-report relationships and shared infrastructure."""
-    rels = (
-        db.query(Relationship)
-        .filter(Relationship.overall_score >= min_score, Relationship.status.notin_(("rejected", "suppressed")))
-        .all()
-    )
-    if not rels:
-        return {"generated_count": 0, "items": list_campaigns(db)}
-
-    graph = nx.Graph()
-    edge_scores: Dict[Tuple[int, int], Relationship] = {}
-    for rel in rels:
-        graph.add_edge(rel.report_a_id, rel.report_b_id, score=rel.overall_score)
-        key = (min(rel.report_a_id, rel.report_b_id), max(rel.report_a_id, rel.report_b_id))
-        edge_scores[key] = rel
+    graph = campaign_graph(db, min_score)
 
     # Preserve analyst-reviewed campaigns; refresh machine-suggested candidates deterministically
     db.query(CampaignCandidate).filter(CampaignCandidate.analyst_status == "machine_suggested").delete()
@@ -129,25 +113,14 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
     ]
 
     created: List[CampaignCandidate] = []
-    for comp in sorted(nx.connected_components(graph), key=lambda c: len(c), reverse=True):
-        rep_ids = sorted(comp)
-        if len(rep_ids) < 2:
-            continue
+    for reps, ent_rows, comp_rels in group_inputs(db, graph):
+        rep_ids = [r.id for r in reps]
         if any(set(rep_ids) == es for es in existing_confirmed_sets):
             continue
 
-        reps = db.query(Report).filter(Report.id.in_(rep_ids)).order_by(Report.id.asc()).all()
-        if len(reps) < 2:
-            continue
         channels = sorted({r.channel for r in reps})
         texts = [r.original_content for r in reps]
 
-        ent_rows = (
-            db.query(ReportEntity, Entity)
-            .join(Entity, ReportEntity.entity_id == Entity.id)
-            .filter(ReportEntity.report_id.in_(rep_ids))
-            .all()
-        )
         ent_report_map: Dict[int, set[int]] = {}
         ent_obj: Dict[int, Entity] = {}
         amounts: List[str] = []
@@ -161,7 +134,11 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
                 brands[ent.normalized_value] += 1
 
         shared_indicators: List[Dict[str, Any]] = []
-        rare_shared_count = 0
+        independent_ids = {
+            item.entity_id for rel in comp_rels for item in rel.evidence_items
+            if item.evidence_type == "shared_entity"
+            and json.loads(item.details_json or "{}").get("independent")
+        }
         common_shared_count = 0
         for eid, rset in ent_report_map.items():
             if len(rset) >= 2:
@@ -171,31 +148,21 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
                     "entity_type": ent.entity_type,
                     "value": ent.normalized_value,
                     "report_count": len(rset),
+                    "report_ids": sorted(rset),
+                    "independent": eid in independent_ids,
                     "is_common_indicator": ent.is_common_indicator,
                 })
                 if ent.is_common_indicator:
                     common_shared_count += 1
-                else:
-                    rare_shared_count += 1
-        shared_indicators.sort(key=lambda x: (x["is_common_indicator"], -x["report_count"]))
+
+        shared_indicators.sort(key=lambda x: (not x["independent"], x["is_common_indicator"], -x["report_count"]))
 
         # Compute component relationship scores
-        comp_rels = [
-            edge_scores[(a, b)]
-            for i, a in enumerate(rep_ids)
-            for b in rep_ids[i + 1 :]
-            if (a, b) in edge_scores
-        ]
         avg_score = sum(r.overall_score for r in comp_rels) / max(1, len(comp_rels))
         strength_100 = round(min(100.0, avg_score * 100.0), 1)
 
-        # Pairwise semantic similarity across member reports
-        sem_vals: List[float] = []
-        for i in range(len(texts)):
-            for j in range(i + 1, min(len(texts), i + 4)):
-                sim, _, _ = SEMANTIC_ENGINE.compute_similarity(texts[i], texts[j])
-                sem_vals.append(sim)
-        avg_sem = round(sum(sem_vals) / max(1, len(sem_vals)), 3) if sem_vals else None
+        # Reuse the scored direct edges, never synthesize scores for missing pairs.
+        avg_sem = round(sum(r.semantic_score for r in comp_rels) / len(comp_rels), 3)
 
         timestamps = [r.report_timestamp or r.upload_timestamp for r in reps if (r.report_timestamp or r.upload_timestamp)]
         temporal_info: Dict[str, Any] = {}
@@ -207,7 +174,7 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
                 "source_dates_present": sum(1 for r in reps if r.report_timestamp is not None),
             }
 
-        lead_ind = next((s["value"] for s in shared_indicators if not s["is_common_indicator"]), None)
+        lead_ind = next((s["value"] for s in shared_indicators if s["independent"]), None)
         lead_brand = brands.most_common(1)[0][0] if brands else None
         camp_name = (
             f"{lead_brand or reps[0].scam_category} — {lead_ind}"
@@ -216,11 +183,16 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
         )
 
         supporting: List[str] = [
-            f"{rare_shared_count} rare shared infrastructure indicator(s) across {len(reps)} reports.",
+            f"{len(independent_ids)} independent shared indicators across {len(reps)} reports.",
+            f"{len(comp_rels)} supporting direct links. Other membership is inferred.",
             f"Channels observed: {', '.join(channels)} ({len(channels)} channel(s)).",
         ]
+        for rel in comp_rels:
+            evidence_ids = sorted(e.id for e in rel.evidence_items if e.evidence_type == "shared_entity")
+            supporting.append(f"Relationship #{rel.id} links reports {rel.report_a_id} and {rel.report_b_id}"
+                              f" ({rel.channel_pair}). Shared entity evidence IDs {evidence_ids}.")
         if avg_sem is not None:
-            supporting.append(f"Average pairwise semantic similarity: {avg_sem:.3f} ({SEMANTIC_ENGINE.model_version}).")
+            supporting.append(f"Mean semantic score across {len(comp_rels)} supporting links: {avg_sem:.3f}.")
 
         counter_ev: List[str] = []
         if common_shared_count > 0:

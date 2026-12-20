@@ -42,15 +42,19 @@ def peak_bytes():
 
 
 def test_predict(test_client):
+    with (ROOT / "reports.csv").open(encoding="utf8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 120
+    predict(test_client, rows, OUT)
+
+
+def predict(test_client, rows, output, *, infer_groups=False):
     start = perf_counter()
     repo = ROOT.parents[2]
     commit = subprocess.check_output(
         ["git", "-c", "safe.directory=" + repo.as_posix(), "rev-parse", "HEAD"],
         cwd=repo, text=True).strip()
     _, sessions = test_client
-    with (ROOT / "reports.csv").open(encoding="utf8", newline="") as stream:
-        rows = list(csv.DictReader(stream))
-    assert len(rows) == 120
     mapping, timestamps, channels = {}, {}, {}
     counts = Counter()
     scores, exclusions = {}, {}
@@ -109,7 +113,7 @@ def test_predict(test_client):
             phase = "verification_export"
             db.expire_all()
             loaded = db.query(Report).all()
-            assert len(loaded) == len(mapping) == len(set(mapping.values())) == len(extraction) == 120
+            assert len(loaded) == len(mapping) == len(set(mapping.values())) == len(extraction) == len(rows)
             for r in loaded:
                 assert r.report_timestamp.replace(tzinfo=timezone.utc) == timestamps[r.id]
                 assert not r.ground_truth_label and not r.campaign_tag
@@ -122,7 +126,7 @@ def test_predict(test_client):
             sys.setprofile(old)
             elapsed = perf_counter() - t0
             phase = "verification_export"
-            assert result["pairs_evaluated"] == 7140
+            assert result["pairs_evaluated"] == len(rows)*(len(rows)-1)//2
             assert not db.query(ThreatIntelligenceResult).count()
             saved = {(r.report_a_id, r.report_b_id): r for r in db.query(Relationship)}
             assert set(result["relationship_ids"]) == {r.id for r in saved.values()}
@@ -131,6 +135,13 @@ def test_predict(test_client):
             for rid, kind, value in db.query(ReportEntity.report_id, Entity.entity_type,
                                              Entity.normalized_value).join(Entity, ReportEntity.entity_id == Entity.id):
                 entities[rid].add(kind + ":" + value)
+            if infer_groups:
+                from backend.app.services.campaign_dna import analyze_campaign_dna
+                phase = "campaign"
+                t0 = perf_counter()
+                campaigns = analyze_campaign_dna(db)
+                campaign_time = perf_counter() - t0
+                groups = [[mapping[rid] for rid in c["report_ids"]] for c in campaigns["items"]]
         finally:
             sys.setprofile(old)
             event.remove(bind, "before_cursor_execute", count)
@@ -161,9 +172,9 @@ def test_predict(test_client):
                                 predicted=int(stage == "candidate"), stage=stage,
                                 shared_entities=";".join(sorted(entities[a] & entities[b])),
                                 reason=reason, **parts))
-    OUT.mkdir(exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     fields = "report_a_id report_b_id channels predicted stage shared_entities exact_entity_score rarity_score semantic_score temporal_score threat_intel_score final reason"
-    with (OUT / "predictions.csv").open("w", encoding="utf8", newline="") as f:
+    with (output / "predictions.csv").open("w", encoding="utf8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields.split(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(sorted(predictions, key=lambda p: (p["report_a_id"], p["report_b_id"])))
@@ -172,10 +183,13 @@ def test_predict(test_client):
                 reports=len(mapping), evaluated=result["pairs_evaluated"], selects=dict(counts),
                 ingestion_s=ingestion, extraction_s=sum(extraction), correlation_s=elapsed,
                 prediction_phase_s=perf_counter()-start, pytest_peak_working_set_bytes=peak_bytes())
-    if OUT.name in ("results_3b4a", "results_batch1"):
+    if infer_groups:
+        meta["campaign_s"] = campaign_time
+        (output / "inferred_groups.json").write_text(json.dumps(groups, indent=2), encoding="utf8")
+    if infer_groups or output.name in ("results_3b4a", "results_batch1"):
         from backend.app.config import get_settings
         meta["default_phone_region"] = get_settings().default_phone_region
         meta["phone_reports"] = sum(any(x.startswith("phone:") for x in values)
                                     for values in entities.values())
-    (OUT / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
+    (output / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
     print(meta)

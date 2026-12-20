@@ -7,11 +7,11 @@ import uuid
 from collections import Counter
 from typing import Any, Dict, List, Optional
 
-import networkx as nx
-from sqlalchemy.orm import Session
+from .campaign_graph import campaign_graph, group_inputs
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.exceptions import ResourceNotFoundError
-from ..models import Cluster, ClusterReport, Entity, Relationship, Report, ReportEntity
+from ..models import Cluster, ClusterReport, Report
 from .audit_service import record_audit_log
 
 
@@ -21,44 +21,23 @@ def generate_candidate_clusters(
     actor: str = "correlation_engine",
 ) -> List[Cluster]:
     """Generate machine-suggested candidate clusters from non-rejected relationships >= min_score."""
-    rels = (
-        db.query(Relationship)
-        .filter(
-            Relationship.overall_score >= min_score,
-            Relationship.status.notin_(("rejected", "suppressed")),
-        )
-        .all()
-    )
-
-    G = nx.Graph()
-    for rel in rels:
-        G.add_edge(rel.report_a_id, rel.report_b_id, score=rel.overall_score)
+    graph = campaign_graph(db, min_score)
 
     # Clear old machine-suggested clusters (preserve analyst_confirmed clusters!)
-    old_machine = db.query(Cluster).filter(Cluster.cluster_type == "machine_suggested").all()
+    old_machine = db.query(Cluster).options(selectinload(Cluster.report_links)).filter(
+        Cluster.cluster_type == "machine_suggested", Cluster.analyst_status == "candidate").all()
     for oc in old_machine:
         db.delete(oc)
     db.flush()
 
     created: List[Cluster] = []
-    for idx, comp in enumerate(nx.connected_components(G), start=1):
-        rep_ids = sorted(comp)
-        if len(rep_ids) < 2:
-            continue
-        reports = db.query(Report).filter(Report.id.in_(rep_ids)).all()
+    for idx, (reports, links, _) in enumerate(group_inputs(db, graph), start=1):
+        rep_ids = [r.id for r in reports]
         channels = {r.channel for r in reports}
-
-        # Identify shared entities across >=2 reports in cluster
-        links = (
-            db.query(ReportEntity, Entity)
-            .join(Entity, ReportEntity.entity_id == Entity.id)
-            .filter(ReportEntity.report_id.in_(rep_ids))
-            .all()
-        )
         ent_counts: Counter[tuple] = Counter()
         seen_per_rep = set()
         for lnk, ent in links:
-            if ent.entity_type not in ("url", "domain", "phone", "email", "organisation"):
+            if ent.entity_type not in ("url", "domain", "phone", "email", "organisation", "upi", "campaign_reference"):
                 continue
             key = (lnk.report_id, ent.id)
             if key not in seen_per_rep:
@@ -84,9 +63,7 @@ def generate_candidate_clusters(
             ),
         )
         db.add(cluster)
-        db.flush()
-        for rid in rep_ids:
-            db.add(ClusterReport(cluster_id=cluster.id, report_id=rid, added_by="correlation_engine"))
+        cluster.report_links = [ClusterReport(report_id=rid, added_by="correlation_engine") for rid in rep_ids]
         created.append(cluster)
 
     record_audit_log(
@@ -102,7 +79,7 @@ def generate_candidate_clusters(
 
 
 def serialize_cluster(db: Session, cluster: Cluster) -> Dict[str, Any]:
-    links = db.query(ClusterReport).filter(ClusterReport.cluster_id == cluster.id).all()
+    links = cluster.report_links
     return {
         "id": cluster.id,
         "cluster_uid": cluster.cluster_uid,
@@ -119,7 +96,7 @@ def serialize_cluster(db: Session, cluster: Cluster) -> Dict[str, Any]:
 
 
 def _recompute_cluster_metadata(db: Session, cluster: Cluster) -> None:
-    links = db.query(ClusterReport).filter(ClusterReport.cluster_id == cluster.id).all()
+    links = cluster.report_links
     rep_ids = [lnk.report_id for lnk in links]
     if not rep_ids:
         cluster.channel_diversity = 0
@@ -149,6 +126,7 @@ def create_manual_cluster(
         if db.query(Report).filter(Report.id == rid).first():
             db.add(ClusterReport(cluster_id=cluster.id, report_id=rid, added_by=actor))
     db.flush()
+    db.expire(cluster, ["report_links"])
     _recompute_cluster_metadata(db, cluster)
     record_audit_log(
         db,
@@ -215,6 +193,7 @@ def update_cluster(
             db.delete(other)
 
     db.flush()
+    db.expire(cluster, ["report_links"])
     _recompute_cluster_metadata(db, cluster)
     record_audit_log(
         db,

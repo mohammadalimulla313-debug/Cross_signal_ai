@@ -15,6 +15,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..core.exceptions import ValidationFailedError
+from ..schemas.correlation import ScoringConfigUpdate
+from ..utils.scoring import weighted_components
 from ..models import (
     AnalystDecision,
     Entity,
@@ -30,8 +33,21 @@ from ..models import (
 from ..utils.scoring import clamp_unit, compute_weighted_relationship_score, normalize_priority_tier
 from .audit_service import record_audit_log
 from .semantic_similarity import SEMANTIC_ENGINE, script_features
+from .semantic_context import compare, contexts
 from .temporal_analyzer import analyze_temporal_proximity
 from .threat_intelligence import lookup_urlhaus_indicator
+
+
+def _validated(cfg):
+    try:
+        values = ScoringConfigUpdate.model_validate(cfg).model_dump()
+    except ValueError as exc:
+        raise ValidationFailedError("Invalid correlation scoring configuration") from exc
+    if not any(v for k, v in values.items() if k.startswith("weight_")):
+        raise ValidationFailedError("At least one scoring weight must be positive.")
+    if not values["low_priority_threshold"] < values["medium_priority_threshold"] < values["high_priority_threshold"]:
+        raise ValidationFailedError("Priority thresholds must increase from low to high.")
+    return values
 
 
 def get_scoring_config(db: Session) -> Dict[str, Any]:
@@ -52,14 +68,16 @@ def get_scoring_config(db: Session) -> Dict[str, Any]:
     if row is not None:
         try:
             saved = json.loads(row.value_json)
-            if isinstance(saved, dict):
-                defaults.update(saved)
-        except Exception:
-            pass
-    return defaults
+            if not isinstance(saved, dict):
+                raise ValueError("Expected an object")
+            defaults.update(saved)
+        except (ValueError, TypeError) as exc:
+            raise ValidationFailedError("Unreadable stored scoring configuration") from exc
+    return _validated(defaults)
 
 
 def save_scoring_config(db: Session, cfg: Dict[str, Any], actor: str = "analyst") -> Dict[str, Any]:
+    cfg = _validated(cfg)
     row = db.query(SystemSetting).filter(SystemSetting.key == "scoring_config").first()
     if row is None:
         row = SystemSetting(key="scoring_config", value_json=json.dumps(cfg))
@@ -211,7 +229,10 @@ def run_cross_channel_correlation(
     resources = defaultdict(set)
 
     indicator_words = defaultdict(set)
+    destinations = defaultdict(set)
     for link, ent in links:
+        if ent.entity_type == "upi":
+            destinations[link.report_id].add(ent.id)
         indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
         if ent.entity_type == "url":
@@ -234,6 +255,7 @@ def run_cross_channel_correlation(
     # Precompute semantic similarity matrix across all selected reports
     texts = [r.preprocessed_text or r.original_content for r in reports]
     scripts = [script_features(r.original_content, indicator_words[r.id]) for r in reports]
+    context = contexts(texts, [indicator_words[r.id] for r in reports])
     sim_matrix, semantic_version = SEMANTIC_ENGINE.compute_similarity_matrix(texts)
 
     # Cache threat intelligence statuses for URLs/domains if requested or already cached
@@ -250,7 +272,8 @@ def run_cross_channel_correlation(
                         pass
     else:
         # Read any existing cached TI lookups without making external calls
-        existing_ti = db.query(ThreatIntelligenceResult).all()
+        existing_ti = (db.query(ThreatIntelligenceResult).filter_by(source="urlhaus")
+                       .order_by(ThreatIntelligenceResult.retrieved_at).all())
         for row in existing_ti:
             ti_cache[row.indicator_value] = {
                 "lookup_status": row.lookup_status,
@@ -269,12 +292,15 @@ def run_cross_channel_correlation(
     replacements = defaultdict(list)
     pairs_evaluated = 0
 
+    retrieval_counts = Counter()
+    rejection_counts = Counter()
     exclusions = {}
     common_blocked = 0
 
     def exclude(previous: Optional[Relationship], reason: str) -> None:
         # Keep the last score and evidence as history. Only machine candidates
         # can be retired automatically. Reviewed rows keep the analyst's status.
+        rejection_counts[reason.split(' (')[0]] += 1
         if previous is None:
             return
         exclusions[previous.id] = reason
@@ -313,12 +339,25 @@ def run_cross_channel_correlation(
                     population=total_reports_in_db, frequent=eid in frequent_ids, kind=kind,
                     source_a=left, source_b=right,
                 )
-            semantic_sim = clamp_unit(float(sim_matrix[i, j]))
+            raw_cosine = clamp_unit(float(sim_matrix[i, j]))
+            semantic_sim = raw_cosine
+            retrieved, contextual_reason, contextual_score, instruction = compare(context[i], context[j])
+            different_payees = (bool(destinations[rep_a.id]) and bool(destinations[rep_b.id])
+                                 and destinations[rep_a.id].isdisjoint(destinations[rep_b.id]))
+            if different_payees:
+                contextual_reason, contextual_score = "", 0.
+            retrieval = ("shared entity" if shared_ids else "cosine" if raw_cosine >= 0.35
+                         else "contextual overlap" if retrieved else "insufficient evidence")
 
+            retrieval_counts[retrieval] += 1
             # Skip weak pairs early if no shared entities and low semantic similarity
-            if not shared_ids and semantic_sim < 0.35:
+            if not shared_ids and semantic_sim < 0.35 and not retrieved:
                 exclude(existing, "No eligible shared evidence and insufficient similarity")
                 continue
+            # Use one semantic signal. A longer account can contain the complete
+            # shorter instruction even when raw word overlap is modest.
+            if contextual_reason and (retrieval == "contextual overlap" or (instruction and not shared_ids)):
+                semantic_sim = max(raw_cosine, clamp_unit(contextual_score))
 
             # Deduplicate indicators (e.g., url + host domain share canonical key)
             dedup_shared: Dict[str, Tuple[Entity, float]] = {}
@@ -375,7 +414,7 @@ def run_cross_channel_correlation(
             for ent in all_matched_entities:
                 if ent.entity_type in ("url", "domain"):
                     ti_res = ti_cache.get(ent.normalized_value)
-                    if ti_res and ti_res.get("lookup_status") == "confirmed_match":
+                    if ti_res and ti_res.get("source") == "urlhaus" and ti_res.get("lookup_status") == "confirmed_match":
                         ti_hits.append({"indicator": ent.normalized_value, **ti_res})
                     elif not ti_res or ti_res.get("lookup_status") in ("not_configured", "unavailable"):
                         ti_unavailable_count += 1
@@ -401,9 +440,17 @@ def run_cross_channel_correlation(
             if weak_only or not dedup_shared:
                 a, b = scripts[i], scripts[j]
                 identical = bool(a[0]) and a[0] == b[0]
-                if weak_only and identical and min(a[1], b[1]) >= 5:
+                if different_payees:
+                    exclude(existing, "Conflicting payment destinations without independent support")
+                    continue
+                if contextual_reason:
+                    script_reason = contextual_reason
+                elif (weak_only and identical and min(a[1], b[1]) >= 5
+                      and not context[i].caution and context[i].anchors):
                     script_reason = "Common indicators corroborated by identical text with five or more distinct content words."
-                elif not weak_only and not a[2].isdisjoint(b[2]):
+                elif (not weak_only and not a[2].isdisjoint(b[2])
+                      and not (context[i].caution or context[j].caution)
+                      and len(context[i].anchors & context[j].anchors) >= 2):
                     script_reason = "Shared ordered phrase of seven distinct content words."
                 else:
                     common_blocked += int(weak_only)
@@ -432,6 +479,8 @@ def run_cross_channel_correlation(
             counter_evidence: List[str] = []
             missing_evidence: List[str] = []
 
+            if different_payees:
+                counter_evidence.append("Payment destinations differ despite shared structured evidence.")
             if weak_only:
                 counter_evidence.append(
                     "Shared organisations, public indicators or frequent references alone are insufficient to link campaigns."
@@ -470,10 +519,21 @@ def run_cross_channel_correlation(
             matched_desc = ", ".join(
                 f"{ent.entity_type}:{ent.normalized_value}" for ent, _ in dedup_shared.values()
             ) or "none"
+            components = weighted_components(
+                dict(exact_entity=exact_score, rarity=rarity_score, semantic=semantic_sim,
+                     temporal=temporal_score, threat_intel=threat_intel_score), weights)
+            contributions = ", ".join(f"{name}={value:.6f}" for name, value in components.items())
+            outcome = ("Suppressed by corroboration" if diagnostic else
+                       "Eligible through distinctive text" if script_reason else
+                       "Eligible through independent structured evidence")
             explanation = (
-                f"Heuristic priority score {overall:.3f} ({priority_tier}) for {channel_pair}. "
+                f"Heuristic priority score {overall:.4f} ({priority_tier}) for {channel_pair}. "
                 f"Shared canonical indicators: {matched_desc}. "
-                f"Semantic similarity ({semantic_version})={semantic_sim:.3f}; "
+                f"{outcome}. Minimum score {min_score:.4f}. "
+                f"Retrieved by {retrieval}. Semantic similarity={semantic_sim:.4f} "
+                f"({semantic_version} cosine={raw_cosine:.4f}, context={contextual_score:.4f}). "
+                f"Rarity={rarity_score:.4f}. Confirmed URLhaus matches={len(ti_hits)}. "
+                f"Normalized contributions {contributions}. "
                 f"Temporal proximity={temporal_score:.3f}. "
                 f"Requires analyst verification before confirmation."
             )
@@ -529,19 +589,30 @@ def run_cross_channel_correlation(
             # Compare existing evidence in batches before replacing it.
             store = db.add if existing is None else replacements[rel.id].append
             owner = {"relationship_ref": rel} if existing is None else {"relationship_id": rel.id}
-            # Store granular evidence provenance
+            # Allocate the saturated exact total proportionally. Only maximum-IDF
+            # indicators share the rarity term, including ties.
+            shares = {k: (1 if common_only else .15 if ent.is_common_indicator or ent.id in weak_ids else .6)
+                      for k, (ent, _) in dedup_shared.items()}
+            share_total = sum(shares.values())
+            winners = sum(v == rarity_score for _, v in dedup_shared.values())
             for c_key, (ent, r_weight) in dedup_shared.items():
+                exact_part = components["exact_entity"] * shares[c_key] / share_total
+                rarity_part = components["rarity"] / winners if r_weight == rarity_score else 0.
                 store(
                     RelationshipEvidence(
                         **owner,
                         evidence_type="shared_entity",
                         indicator_value=f"{ent.entity_type}:{ent.normalized_value}",
                         entity_id=ent.id,
-                        weight_contribution=round(exact_score * weights["exact_entity"], 4),
+                        weight_contribution=exact_part + rarity_part,
                         rarity_weight=r_weight,
                         details_json=json.dumps({
                             "dedup_key": c_key,
+                            "document_frequency": entity_doc_freq[ent.id],
+                            "population": total_reports_in_db,
+                            "exact_contribution": exact_part, "rarity_contribution": rarity_part,
                             "is_common_indicator": ent.is_common_indicator,
+                            "independent": ent.id not in weak_ids and not ent.is_common_indicator and ent.entity_type != "organisation",
                             "excerpt_a": report_entity_excerpts.get((rep_a.id, ent.id), ""),
                             "excerpt_b": report_entity_excerpts.get((rep_b.id, ent.id), ""),
                             **reference_details.get(ent.id, {}),
@@ -555,9 +626,14 @@ def run_cross_channel_correlation(
                     **owner,
                     evidence_type="semantic",
                     indicator_value=semantic_version,
-                    weight_contribution=round(semantic_sim * weights["semantic"], 4),
+                    weight_contribution=components["semantic"],
                     rarity_weight=0.0,
-                    details_json=json.dumps({"cosine_similarity": semantic_sim}),
+                    details_json=json.dumps({"cosine_similarity": raw_cosine, "retrieval": retrieval,
+                                             "score_components": components, "weights": weights,
+                                             "minimum": min_score, "overall": overall, "priority": priority_tier,
+                                             "context_cosine": 0. if instruction else contextual_score,
+                                             "instruction_containment": contextual_score if instruction else 0.,
+                                             "support": script_reason}),
                 )
             )
             store(
@@ -565,7 +641,7 @@ def run_cross_channel_correlation(
                     **owner,
                     evidence_type="temporal",
                     indicator_value=temporal.get("note", ""),
-                    weight_contribution=round(temporal_score * weights["temporal"], 4),
+                    weight_contribution=components["temporal"],
                     rarity_weight=0.0,
                     details_json=json.dumps(temporal),
                 )
@@ -576,7 +652,7 @@ def run_cross_channel_correlation(
                         **owner,
                         evidence_type="threat_intel",
                         indicator_value=hit["indicator"],
-                        weight_contribution=round(weights["threat_intel"], 4),
+                        weight_contribution=components["threat_intel"] / len(ti_hits),
                         rarity_weight=1.0,
                         details_json=json.dumps(hit, default=str),
                     )
@@ -600,6 +676,7 @@ def run_cross_channel_correlation(
         target_id=f"batch_{uuid.uuid4().hex[:8]}",
         actor=actor,
         details={"pairs_evaluated": pairs_evaluated, "relationships_saved": len(saved_ids),
+                 "retrieval": dict(retrieval_counts), "rejections": dict(rejection_counts),
                  "common_blocked": common_blocked, "excluded_existing": exclusions,
                  "prior_evidence": prior_evidence},
     )

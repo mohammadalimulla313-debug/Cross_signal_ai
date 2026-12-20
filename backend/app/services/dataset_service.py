@@ -356,7 +356,7 @@ def train_classifier_from_labelled_data(db: Session) -> Dict[str, Any]:
     labelled: List[Tuple[str, str]] = []
 
     # 1. Labelled DB reports (public SmishTank suspicious + synthetic labelled records)
-    db_reports = db.query(Report).filter(Report.ground_truth_label.in_(["suspicious", "non_suspicious"])).all()
+    db_reports = db.query(Report).filter(Report.ground_truth_label.in_(["suspicious", "non_suspicious"])).order_by(Report.id).all()
     for r in db_reports:
         labelled.append((r.original_content, str(r.ground_truth_label)))
 
