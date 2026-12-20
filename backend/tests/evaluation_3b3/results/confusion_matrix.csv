@@ -1,0 +1,11 @@
+scope,n,TP,TN,FP,FN
+overall,7140,15,7047,3,75
+cross,4800,11,4734,0,55
+call_transcript+email,1600,2,1578,0,20
+email+sms,1600,7,1578,0,15
+same,2340,4,2313,3,20
+email+email,780,2,769,3,6
+call_transcript+call_transcript,780,1,772,0,7
+call_transcript+sms,1600,2,1578,0,20
+sms+sms,780,1,772,0,7
+all_negative,7140,0,7050,0,90

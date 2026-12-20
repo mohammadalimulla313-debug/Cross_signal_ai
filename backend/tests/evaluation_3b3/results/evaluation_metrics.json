@@ -1,0 +1,314 @@
+{
+  "all_negative": {
+    "FN": 90,
+    "FP": 0,
+    "TN": 7050,
+    "TP": 0,
+    "accuracy": 0.9873949579831933,
+    "balanced_accuracy": 0.5,
+    "f1": 0.0,
+    "fnr": 1.0,
+    "fpr": 0.0,
+    "mcc": null,
+    "n": 7140,
+    "precision": null,
+    "recall": 0.0,
+    "specificity": 1.0
+  },
+  "analysis_s": 0.24533619999419898,
+  "campaigns": {
+    "connected": 3,
+    "connected_rate": 0.1,
+    "exactly_two": 0,
+    "full": 3,
+    "full_rate": 0.1,
+    "missed": 21,
+    "partial": 6
+  },
+  "contamination": {
+    "between_campaigns": 1,
+    "legitimate_edges": 2,
+    "legitimate_reports": [
+      "e9b86e4988536894"
+    ],
+    "mixed_campaign_groups": [
+      [
+        "9cd3a7c5d645bc01",
+        "c278a3fc70428600",
+        "e9b86e4988536894"
+      ]
+    ],
+    "predicted_groups": 10
+  },
+  "dataset": {
+    "campaign_reports": 90,
+    "campaigns": 30,
+    "campaigns_by_channel_count": {
+      "1": 6,
+      "2": 6,
+      "3": 18
+    },
+    "channels": {
+      "call_transcript": 40,
+      "email": 40,
+      "sms": 40
+    },
+    "created": "2026-12-20",
+    "declaration": "Entirely fictional. No real case or personal data.",
+    "pairs": 7140,
+    "related": 90,
+    "reports": 120,
+    "seed": 3332026,
+    "sha256": {
+      "ground_truth.csv": "56453d3f99f4d84dbce6f1ff046c4e5c7b133dc8a49c391a2af0cc88be1c1ef0",
+      "membership.csv": "2ffe4394ba29a186619360d9781360158f21aef8677a61adf01fb885e063561a",
+      "reports.csv": "b7248d2f364d3959222c2abeb68ee4fc42d484fd5b58c97b138b1f4f99c3ddb8"
+    },
+    "standalone_legitimate": 30,
+    "synthetic": true,
+    "unrelated": 7050,
+    "version": "3B.3A-1.0"
+  },
+  "final_scores": 19,
+  "fn_stages": {
+    "corroboration": 1,
+    "prefilter": 74
+  },
+  "metrics": {
+    "call_transcript+call_transcript": {
+      "FN": 7,
+      "FP": 0,
+      "TN": 772,
+      "TP": 1,
+      "accuracy": 0.9910256410256411,
+      "balanced_accuracy": 0.5625,
+      "f1": 0.2222222222222222,
+      "fnr": 0.875,
+      "fpr": 0.0,
+      "mcc": 0.35196131191288665,
+      "n": 780,
+      "precision": 1.0,
+      "recall": 0.125,
+      "specificity": 1.0
+    },
+    "call_transcript+email": {
+      "FN": 20,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 2,
+      "accuracy": 0.9875,
+      "balanced_accuracy": 0.5454545454545454,
+      "f1": 0.16666666666666666,
+      "fnr": 0.9090909090909091,
+      "fpr": 0.0,
+      "mcc": 0.2996185992898161,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.09090909090909091,
+      "specificity": 1.0
+    },
+    "call_transcript+sms": {
+      "FN": 20,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 2,
+      "accuracy": 0.9875,
+      "balanced_accuracy": 0.5454545454545454,
+      "f1": 0.16666666666666666,
+      "fnr": 0.9090909090909091,
+      "fpr": 0.0,
+      "mcc": 0.2996185992898161,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.09090909090909091,
+      "specificity": 1.0
+    },
+    "cross": {
+      "FN": 55,
+      "FP": 0,
+      "TN": 4734,
+      "TP": 11,
+      "accuracy": 0.9885416666666667,
+      "balanced_accuracy": 0.5833333333333334,
+      "f1": 0.2857142857142857,
+      "fnr": 0.8333333333333334,
+      "fpr": 0.0,
+      "mcc": 0.40589722584084176,
+      "n": 4800,
+      "precision": 1.0,
+      "recall": 0.16666666666666666,
+      "specificity": 1.0
+    },
+    "email+email": {
+      "FN": 6,
+      "FP": 3,
+      "TN": 769,
+      "TP": 2,
+      "accuracy": 0.9884615384615385,
+      "balanced_accuracy": 0.6230569948186528,
+      "f1": 0.3076923076923077,
+      "fnr": 0.75,
+      "fpr": 0.0038860103626943004,
+      "mcc": 0.310709184327519,
+      "n": 780,
+      "precision": 0.4,
+      "recall": 0.25,
+      "specificity": 0.9961139896373057
+    },
+    "email+sms": {
+      "FN": 15,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 7,
+      "accuracy": 0.990625,
+      "balanced_accuracy": 0.6590909090909091,
+      "f1": 0.4827586206896552,
+      "fnr": 0.6818181818181818,
+      "fpr": 0.0,
+      "mcc": 0.561414068102788,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.3181818181818182,
+      "specificity": 1.0
+    },
+    "overall": {
+      "FN": 75,
+      "FP": 3,
+      "TN": 7047,
+      "TP": 15,
+      "accuracy": 0.9890756302521009,
+      "balanced_accuracy": 0.5831205673758866,
+      "f1": 0.2777777777777778,
+      "fnr": 0.8333333333333334,
+      "fpr": 0.000425531914893617,
+      "mcc": 0.36984271679328296,
+      "n": 7140,
+      "precision": 0.8333333333333334,
+      "recall": 0.16666666666666666,
+      "specificity": 0.9995744680851064
+    },
+    "same": {
+      "FN": 20,
+      "FP": 3,
+      "TN": 2313,
+      "TP": 4,
+      "accuracy": 0.9901709401709402,
+      "balanced_accuracy": 0.582685664939551,
+      "f1": 0.25806451612903225,
+      "fnr": 0.8333333333333334,
+      "fpr": 0.0012953367875647669,
+      "mcc": 0.30509053037057593,
+      "n": 2340,
+      "precision": 0.5714285714285714,
+      "recall": 0.16666666666666666,
+      "specificity": 0.9987046632124352
+    },
+    "sms+sms": {
+      "FN": 7,
+      "FP": 0,
+      "TN": 772,
+      "TP": 1,
+      "accuracy": 0.9910256410256411,
+      "balanced_accuracy": 0.5625,
+      "f1": 0.2222222222222222,
+      "fnr": 0.875,
+      "fpr": 0.0,
+      "mcc": 0.35196131191288665,
+      "n": 780,
+      "precision": 1.0,
+      "recall": 0.125,
+      "specificity": 1.0
+    }
+  },
+  "run": {
+    "commit": "be7ce142dccfc4f5d888584761fb9e8010640f69",
+    "config": {
+      "high_priority_threshold": 0.68,
+      "include_threat_intel": false,
+      "limit_reports": 250,
+      "low_priority_threshold": 0.22,
+      "medium_priority_threshold": 0.42,
+      "min_score": 0.18,
+      "temporal_window_hours": 72,
+      "weight_exact_entity": 0.36,
+      "weight_rarity": 0.22,
+      "weight_semantic": 0.22,
+      "weight_temporal": 0.12,
+      "weight_threat_intel": 0.08
+    },
+    "correlation_s": 0.5863408999866806,
+    "evaluated": 7140,
+    "extraction": "regex and lexicon, no spaCy",
+    "extraction_s": 0.02251740006613545,
+    "ingestion_s": 1.240579900011653,
+    "prediction_phase_s": 2.0213259999873117,
+    "pytest_peak_working_set_bytes": 243089408,
+    "python": "3.11.9",
+    "reports": 120,
+    "selects": {
+      "correlation": 8,
+      "ingestion": 423,
+      "verification_export": 5
+    },
+    "semantic": "tfidf-word-char-cosine-v1",
+    "sklearn": "1.9.1"
+  },
+  "scenarios": {
+    "courier": {
+      "positives": 9,
+      "recall": 0.0,
+      "tp": 0
+    },
+    "ekyc": {
+      "positives": 9,
+      "recall": 0.0,
+      "tp": 0
+    },
+    "investment": {
+      "positives": 9,
+      "recall": 0.1111111111111111,
+      "tp": 1
+    },
+    "jobs": {
+      "positives": 9,
+      "recall": 0.2222222222222222,
+      "tp": 2
+    },
+    "legal": {
+      "positives": 9,
+      "recall": 0.1111111111111111,
+      "tp": 1
+    },
+    "loan": {
+      "positives": 9,
+      "recall": 0.4444444444444444,
+      "tp": 4
+    },
+    "refund": {
+      "positives": 9,
+      "recall": 0.0,
+      "tp": 0
+    },
+    "study": {
+      "positives": 9,
+      "recall": 0.4444444444444444,
+      "tp": 4
+    },
+    "subsidy": {
+      "positives": 9,
+      "recall": 0.3333333333333333,
+      "tp": 3
+    },
+    "upi": {
+      "positives": 9,
+      "recall": 0.0,
+      "tp": 0
+    }
+  },
+  "stages": {
+    "candidate": 18,
+    "corroboration": 1,
+    "prefilter": 7121
+  },
+  "total_active_s": 2.2666621999815106
+}

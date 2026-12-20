@@ -1,0 +1,33 @@
+{
+  "commit": "be7ce142dccfc4f5d888584761fb9e8010640f69",
+  "config": {
+    "weight_exact_entity": 0.36,
+    "weight_rarity": 0.22,
+    "weight_semantic": 0.22,
+    "weight_temporal": 0.12,
+    "weight_threat_intel": 0.08,
+    "high_priority_threshold": 0.68,
+    "medium_priority_threshold": 0.42,
+    "low_priority_threshold": 0.22,
+    "temporal_window_hours": 72,
+    "min_score": 0.18,
+    "limit_reports": 250,
+    "include_threat_intel": false
+  },
+  "python": "3.11.9",
+  "sklearn": "1.9.1",
+  "semantic": "tfidf-word-char-cosine-v1",
+  "extraction": "regex and lexicon, no spaCy",
+  "reports": 120,
+  "evaluated": 7140,
+  "selects": {
+    "ingestion": 423,
+    "verification_export": 5,
+    "correlation": 8
+  },
+  "ingestion_s": 1.240579900011653,
+  "extraction_s": 0.02251740006613545,
+  "correlation_s": 0.5863408999866806,
+  "prediction_phase_s": 2.0213259999873117,
+  "pytest_peak_working_set_bytes": 243089408
+}
