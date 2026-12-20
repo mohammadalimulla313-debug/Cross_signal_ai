@@ -25,7 +25,7 @@ def generate_candidate_clusters(
         db.query(Relationship)
         .filter(
             Relationship.overall_score >= min_score,
-            Relationship.status != "rejected",
+            Relationship.status.notin_(("rejected", "suppressed")),
         )
         .all()
     )

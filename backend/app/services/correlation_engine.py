@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -28,7 +29,7 @@ from ..models import (
 )
 from ..utils.scoring import clamp_unit, compute_weighted_relationship_score, normalize_priority_tier
 from .audit_service import record_audit_log
-from .semantic_similarity import SEMANTIC_ENGINE
+from .semantic_similarity import SEMANTIC_ENGINE, script_features
 from .temporal_analyzer import analyze_temporal_proximity
 from .threat_intelligence import lookup_urlhaus_indicator
 
@@ -81,6 +82,49 @@ def _canonical_dedup_key(entity: Entity) -> str:
     if entity.entity_type == "domain":
         return f"host_or_url::{entity.normalized_value}"
     return f"{entity.entity_type}::{entity.normalized_value}"
+
+
+def _refresh_evidence(db: Session, replacements: Dict[int, List[RelationshipEvidence]]) -> list:
+    """Keep unchanged rows and archive superseded evidence in the run audit."""
+    def signature(rows):
+        return Counter((r.evidence_type, r.indicator_value, r.entity_id, r.weight_contribution,
+                        r.rarity_weight, r.details_json) for r in rows)
+
+    archive = []
+    ids = list(replacements)
+    with db.no_autoflush:
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            old = defaultdict(list)
+            for row in db.query(RelationshipEvidence).filter(RelationshipEvidence.relationship_id.in_(batch)):
+                old[row.relationship_id].append(row)
+            changed = [rid for rid in batch if signature(old[rid]) != signature(replacements[rid])]
+            if not changed:
+                continue
+            for rid in changed:
+                for row in old[rid]:
+                    archive.append({c.name: getattr(row, c.name) for c in RelationshipEvidence.__table__.columns})
+            db.query(RelationshipEvidence).filter(RelationshipEvidence.relationship_id.in_(changed)).delete()
+            for rid in changed:
+                db.add_all(replacements[rid])
+    return archive
+
+
+# Provider hosts identify a service, while individual mailboxes can identify a recipient.
+_PUBLIC_HOSTS = frozenset({
+    "gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "icloud.com",
+    "drive.google.com", "docs.google.com", "forms.gle", "dropbox.com",
+    "onedrive.live.com", "sites.google.com", "github.com",
+})
+
+
+def _distinctive(entity: Entity) -> bool:
+    if entity.is_common_indicator or entity.entity_type == "organisation":
+        return False
+    if entity.entity_type in ("url", "domain"):
+        host = _canonical_dedup_key(entity).partition("::")[2]
+        return host not in _PUBLIC_HOSTS
+    return entity.entity_type in ("phone", "email")
 
 
 def run_cross_channel_correlation(
@@ -139,7 +183,9 @@ def run_cross_channel_correlation(
     report_entities_map: Dict[int, Dict[int, Entity]] = defaultdict(dict)
     report_entity_excerpts: Dict[Tuple[int, int], str] = {}
 
+    indicator_words = defaultdict(set)
     for link, ent in links:
+        indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
         if ent.entity_type in ("url", "domain", "phone", "email", "organisation"):
             report_entities_map[link.report_id][ent.id] = ent
@@ -147,6 +193,7 @@ def run_cross_channel_correlation(
 
     # Precompute semantic similarity matrix across all selected reports
     texts = [r.preprocessed_text or r.original_content for r in reports]
+    scripts = [script_features(r.original_content, indicator_words[r.id]) for r in reports]
     sim_matrix, semantic_version = SEMANTIC_ENGINE.compute_similarity_matrix(texts)
 
     # Cache threat intelligence statuses for URLs/domains if requested or already cached
@@ -179,8 +226,21 @@ def run_cross_channel_correlation(
         )
     }
     saved: List[Relationship] = []
-    refreshed_ids: List[int] = []
+    replacements = defaultdict(list)
     pairs_evaluated = 0
+
+    exclusions = {}
+    common_blocked = 0
+
+    def exclude(previous: Optional[Relationship], reason: str) -> None:
+        # Keep the last score and evidence as history. Only machine candidates
+        # can be retired automatically. Reviewed rows keep the analyst's status.
+        if previous is None:
+            return
+        exclusions[previous.id] = reason
+        if previous.status == "candidate":
+            previous.status = "suppressed"
+            previous.explanation_text = f"Suppressed: {reason}. Previous result: {previous.explanation_text}"
 
     for i in range(len(reports)):
         rep_a = reports[i]
@@ -196,11 +256,13 @@ def run_cross_channel_correlation(
             ents_b = report_entities_map.get(rep_b.id, {})
             pairs_evaluated += 1
 
+            existing = existing_pairs.get((rep_a.id, rep_b.id))
             shared_ids = set(ents_a.keys()).intersection(ents_b.keys())
             semantic_sim = clamp_unit(float(sim_matrix[i, j]))
 
             # Skip weak pairs early if no shared entities and low semantic similarity
             if not shared_ids and semantic_sim < 0.35:
+                exclude(existing, "No eligible shared evidence and insufficient similarity")
                 continue
 
             # Deduplicate indicators (e.g., url + host domain share canonical key)
@@ -220,6 +282,7 @@ def run_cross_channel_correlation(
                     dedup_shared[c_key] = (ent, clamp_unit(raw_idf))
 
             # Exact entity contribution (with anti-common-indicator guard)
+            common_only = False
             if dedup_shared:
                 strong_count = sum(1 for ent, _ in dedup_shared.values() if not ent.is_common_indicator)
                 common_only = strong_count == 0
@@ -257,16 +320,46 @@ def run_cross_channel_correlation(
                 weights=weights,
             )
 
+            # Keep scoring observable even for blocked pairs. Time and the
+            # discounted indicators cannot supply independent corroboration.
+            weak_only = bool(dedup_shared) and not any(
+                _distinctive(ent) for ent, _ in dedup_shared.values()
+            )
+            diagnostic = False
+            script_reason = ""
+            if weak_only or not dedup_shared:
+                a, b = scripts[i], scripts[j]
+                identical = bool(a[0]) and a[0] == b[0]
+                if weak_only and identical and min(a[1], b[1]) >= 5:
+                    script_reason = "Common indicators corroborated by identical text with five or more distinct content words."
+                elif not weak_only and not a[2].isdisjoint(b[2]):
+                    script_reason = "Shared ordered phrase of seven distinct content words."
+                else:
+                    common_blocked += int(weak_only)
+                    reason = ("Common indicators without independent corroboration" if weak_only
+                              else "Insufficient distinctive shared text")
+                    exclude(existing, reason)
+                    # Zero-cutoff score inspections retain duplicate scores without
+                    # promoting generic duplicates or rewriting reviewed history.
+                    if min_score != 0 or not identical or min(a[1], b[1]) < 3:
+                        continue
+                    if existing is not None:
+                        if existing.status == "suppressed":
+                            saved.append(existing)
+                        continue
+                    diagnostic = True
+                    script_reason = "Suppressed: " + reason
             if overall < min_score:
+                exclude(existing, "Below the requested minimum score")
                 continue
 
             # Counter-evidence & missing evidence
             counter_evidence: List[str] = []
             missing_evidence: List[str] = []
 
-            if dedup_shared and all(ent.is_common_indicator for ent, _ in dedup_shared.values()):
+            if weak_only:
                 counter_evidence.append(
-                    "Matched indicator(s) are common public brands, toll-free numbers, or URL shorteners; insufficient alone to link campaigns."
+                    "Shared organisations or public indicators alone are insufficient to link campaigns."
                 )
             if not dedup_shared:
                 counter_evidence.append("No shared concrete infrastructure (domain, URL, phone, or email) observed.")
@@ -310,7 +403,8 @@ def run_cross_channel_correlation(
                 f"Requires analyst verification before confirmation."
             )
 
-            existing = existing_pairs.get((rep_a.id, rep_b.id))
+            if script_reason:
+                explanation += " " + script_reason
             if existing is None:
                 rel = Relationship(
                     report_a_id=rep_a.id,
@@ -323,7 +417,7 @@ def run_cross_channel_correlation(
                     semantic_score=semantic_sim,
                     temporal_score=temporal_score,
                     threat_intel_score=threat_intel_score,
-                    status="candidate",  # NEVER auto-confirm
+                    status="suppressed" if diagnostic else "candidate",
                     explanation_text=explanation,
                     missing_evidence_json=json.dumps(missing_evidence),
                     counter_evidence_json=json.dumps(counter_evidence),
@@ -349,13 +443,15 @@ def run_cross_channel_correlation(
                 rel.counter_evidence_json = json.dumps(counter_evidence)
                 rel.temporal_details_json = json.dumps(temporal)
                 rel.semantic_model_version = semantic_version
-                refreshed_ids.append(rel.id)
 
+            # Compare existing evidence in batches before replacing it.
+            store = db.add if existing is None else replacements[rel.id].append
+            owner = {"relationship_ref": rel} if existing is None else {"relationship_id": rel.id}
             # Store granular evidence provenance
             for c_key, (ent, r_weight) in dedup_shared.items():
-                db.add(
+                store(
                     RelationshipEvidence(
-                        relationship_ref=rel,
+                        **owner,
                         evidence_type="shared_entity",
                         indicator_value=f"{ent.entity_type}:{ent.normalized_value}",
                         entity_id=ent.id,
@@ -370,9 +466,9 @@ def run_cross_channel_correlation(
                     )
                 )
 
-            db.add(
+            store(
                 RelationshipEvidence(
-                    relationship_ref=rel,
+                    **owner,
                     evidence_type="semantic",
                     indicator_value=semantic_version,
                     weight_contribution=round(semantic_sim * weights["semantic"], 4),
@@ -380,9 +476,9 @@ def run_cross_channel_correlation(
                     details_json=json.dumps({"cosine_similarity": semantic_sim}),
                 )
             )
-            db.add(
+            store(
                 RelationshipEvidence(
-                    relationship_ref=rel,
+                    **owner,
                     evidence_type="temporal",
                     indicator_value=temporal.get("note", ""),
                     weight_contribution=round(temporal_score * weights["temporal"], 4),
@@ -391,9 +487,9 @@ def run_cross_channel_correlation(
                 )
             )
             for hit in ti_hits:
-                db.add(
+                store(
                     RelationshipEvidence(
-                        relationship_ref=rel,
+                        **owner,
                         evidence_type="threat_intel",
                         indicator_value=hit["indicator"],
                         weight_contribution=round(weights["threat_intel"], 4),
@@ -404,14 +500,13 @@ def run_cross_channel_correlation(
 
             saved.append(rel)
 
-    # Replace evidence only for rescored pairs. Keep new rows pending until
-    # old ones are deleted, and bound the parameter count for SQLite.
-    with db.no_autoflush:
-        for start in range(0, len(refreshed_ids), 500):
-            db.query(RelationshipEvidence).filter(
-                RelationshipEvidence.relationship_id.in_(refreshed_ids[start:start + 500])
-            ).delete()
+    prior_evidence = _refresh_evidence(db, replacements)
     db.flush()
+    # Sessions retain loaded collections across commits. Bulk replacement
+    # bypasses those collections, so invalidate them without triggering reads.
+    for rel in saved:
+        if rel.id in replacements:
+            db.expire(rel, ["evidence_items"])
     saved_ids = [rel.id for rel in saved]
 
     record_audit_log(
@@ -420,7 +515,9 @@ def run_cross_channel_correlation(
         target_type="relationship_batch",
         target_id=f"batch_{uuid.uuid4().hex[:8]}",
         actor=actor,
-        details={"pairs_evaluated": pairs_evaluated, "relationships_saved": len(saved_ids)},
+        details={"pairs_evaluated": pairs_evaluated, "relationships_saved": len(saved_ids),
+                 "common_blocked": common_blocked, "excluded_existing": exclusions,
+                 "prior_evidence": prior_evidence},
     )
     db.commit()
     return {

@@ -129,8 +129,8 @@ def run_correlation(
             db,
             category="correlation_complete",
             severity="info",
-            title=f"Correlation discovered {res['relationships_saved']} candidate link(s)",
-            message=f"Evaluated {res['pairs_evaluated']} pairs (triggered by {user.email}). Analyst review required.",
+            title=f"Correlation returned {res['relationships_saved']} relationship record(s)",
+            message=f"Evaluated {res['pairs_evaluated']} pairs (triggered by {user.email}). Review active candidates.",
             target_type="correlation",
             target_id="latest",
         )
@@ -168,6 +168,9 @@ def list_correlation_results(
     q = db.query(Relationship).filter(Relationship.overall_score >= min_score)
     if status and status != "all":
         q = q.filter(Relationship.status == status)
+    elif not status:
+        # Historical rows remain accessible via explicit all/suppressed filters.
+        q = q.filter(Relationship.status != "suppressed")
     if priority_tier and priority_tier != "all":
         q = q.filter(Relationship.priority_tier == priority_tier)
     if channel_pair and channel_pair != "all":

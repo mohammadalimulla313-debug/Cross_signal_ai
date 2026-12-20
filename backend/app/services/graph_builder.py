@@ -65,7 +65,7 @@ def build_evidence_graph(
         rep_ids = [cl.report_id for cl in c_links]
         reports = db.query(Report).filter(Report.id.in_(rep_ids)).all() if rep_ids else []
     else:
-        rel_q = db.query(Relationship).filter(Relationship.overall_score >= min_score)
+        rel_q = db.query(Relationship).filter(Relationship.status != "suppressed").filter(Relationship.overall_score >= min_score)
         if relationship_status and relationship_status != "all":
             rel_q = rel_q.filter(Relationship.status == relationship_status)
         rel_rows = rel_q.order_by(Relationship.overall_score.desc()).limit(100).all()
@@ -117,7 +117,7 @@ def build_evidence_graph(
 
     # Count stored relationships per report
     all_rep_rels = (
-        db.query(Relationship)
+        db.query(Relationship).filter(Relationship.status != "suppressed")
         .filter(Relationship.report_a_id.in_(rep_ids) | Relationship.report_b_id.in_(rep_ids))
         .all()
     )
@@ -230,7 +230,7 @@ def build_evidence_graph(
                 G.add_edge(rep_nid, ent_nid)
 
     # Relationship edges between reports
-    rel_q = db.query(Relationship).filter(
+    rel_q = db.query(Relationship).filter(Relationship.status != "suppressed").filter(
         Relationship.report_a_id.in_(rep_ids),
         Relationship.report_b_id.in_(rep_ids),
         Relationship.overall_score >= min_score,
@@ -316,7 +316,7 @@ def expand_graph_neighborhood(db: Session, node_id: str) -> Dict[str, Any]:
         rid = int(node_id.removeprefix("report_"))
         report_ids.add(rid)
         for rel in (
-            db.query(Relationship)
+            db.query(Relationship).filter(Relationship.status != "suppressed")
             .filter((Relationship.report_a_id == rid) | (Relationship.report_b_id == rid))
             .limit(20)
             .all()

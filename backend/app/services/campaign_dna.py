@@ -106,7 +106,7 @@ def analyze_campaign_dna(db: Session, min_score: float = 0.25, actor: str = "sys
     """Build Campaign DNA profiles from stored non-rejected cross-report relationships and shared infrastructure."""
     rels = (
         db.query(Relationship)
-        .filter(Relationship.overall_score >= min_score, Relationship.status != "rejected")
+        .filter(Relationship.overall_score >= min_score, Relationship.status.notin_(("rejected", "suppressed")))
         .all()
     )
     if not rels:

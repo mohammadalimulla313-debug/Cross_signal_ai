@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Tuple
 
 import numpy as np
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 from .text_preprocessor import preprocess_for_ml
+
+
+def script_features(text: str, excluded: set[str]):
+    """Ordered content shingles. Extracted indicators cannot corroborate themselves."""
+    normalized = preprocess_for_ml(text).casefold()
+    tokens = [w for w in re.findall(r"[^\W\d_]+", normalized)
+              if len(w) >= 3 and w not in ENGLISH_STOP_WORDS and w not in excluded]
+    phrases = {tuple(tokens[i:i+7]) for i in range(len(tokens)-6)}
+    return normalized, len(set(tokens)), {p for p in phrases if len(set(p)) == 7}
 
 
 class SemanticSimilarityEngine:
@@ -55,7 +65,12 @@ class SemanticSimilarityEngine:
         # Deterministic TF-IDF cosine fallback (word + char_wb ngrams capture script similarity across channels)
         vec_word = TfidfVectorizer(ngram_range=(1, 2), min_df=1, stop_words="english")
         vec_char = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=1, max_features=6000)
-        m_w = vec_word.fit_transform(cleaned)
+        try:
+            m_w = vec_word.fit_transform(cleaned)
+        except ValueError as exc:
+            if "empty vocabulary" not in str(exc):
+                raise
+            return np.zeros((len(texts), len(texts))), self.model_version
         m_c = vec_char.fit_transform(cleaned)
         sim_w = cosine_similarity(m_w)
         sim_c = cosine_similarity(m_c)
