@@ -1,0 +1,35 @@
+{
+  "commit": "01e7715a12e0e0c8a917240e5c360729ca606194",
+  "config": {
+    "weight_exact_entity": 0.36,
+    "weight_rarity": 0.22,
+    "weight_semantic": 0.22,
+    "weight_temporal": 0.12,
+    "weight_threat_intel": 0.08,
+    "high_priority_threshold": 0.68,
+    "medium_priority_threshold": 0.42,
+    "low_priority_threshold": 0.22,
+    "temporal_window_hours": 72,
+    "min_score": 0.18,
+    "limit_reports": 250,
+    "include_threat_intel": false
+  },
+  "python": "3.11.9",
+  "sklearn": "1.9.1",
+  "semantic": "tfidf-word-char-cosine-v1",
+  "extraction": "regex and lexicon, no spaCy",
+  "reports": 120,
+  "evaluated": 7140,
+  "selects": {
+    "ingestion": 446,
+    "verification_export": 5,
+    "correlation": 8
+  },
+  "ingestion_s": 0.600209399999585,
+  "extraction_s": 0.015728400001535192,
+  "correlation_s": 0.22092700001667254,
+  "prediction_phase_s": 0.9193618999852333,
+  "pytest_peak_working_set_bytes": 242917376,
+  "default_phone_region": "IN",
+  "phone_reports": 0
+}

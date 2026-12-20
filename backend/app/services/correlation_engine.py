@@ -9,7 +9,7 @@ import uuid
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -75,7 +75,7 @@ def _canonical_dedup_key(entity: Entity) -> str:
     """Prevent double-counting URL + its derived domain for the same underlying host."""
     if entity.entity_type == "url":
         parsed = urlparse(entity.normalized_value)
-        host = (parsed.netloc or "").lower()
+        host = (parsed.hostname or "").lower()
         if host.startswith("www."):
             host = host[4:]
         return f"host_or_url::{host}"
@@ -118,13 +118,37 @@ _PUBLIC_HOSTS = frozenset({
 })
 
 
-def _distinctive(entity: Entity) -> bool:
-    if entity.is_common_indicator or entity.entity_type == "organisation":
-        return False
-    if entity.entity_type in ("url", "domain"):
-        host = _canonical_dedup_key(entity).partition("::")[2]
-        return host not in _PUBLIC_HOSTS
-    return entity.entity_type in ("phone", "email")
+def _resource(value):
+    url = urlparse(value)
+    query = tuple((k, v) for k, v in parse_qsl(url.query, keep_blank_values=True)
+                  if not k.lower().startswith("utm_") and k.lower() not in ("gclid", "fbclid"))
+    # Retain non-default ports verbatim, including in legacy stored URLs.
+    port = url.netloc.rpartition("@")[2].partition(":")[2]
+    return port, url.path + (";" + url.params if url.params else ""), query
+
+
+def _host_reason(host, left, right, df, population):
+    """Classify one canonical host. Resource identity can span HTTP and HTTPS."""
+    public = host in _PUBLIC_HOSTS or host.endswith((".github.io", ".pages.dev", ".web.app"))
+    if any((path and path != "/") or query for _, path, query in left & right):
+        return "shared resource"
+    if public:
+        return "public provider"
+    # Conflicting resource selectors, sibling document IDs and tenant directories
+    # are not independent evidence just because the DNS name is uncommon.
+    if left and right:
+        combined = left | right
+        if len({port for port, _, _ in combined}) > 1:
+            return "different resource selectors"
+        if len({path for _, path, _ in combined}) < len(combined):
+            return "different resource selectors"
+        parents = {path.rpartition("/")[0] for _, path, _ in combined if path.count("/") >= 2}
+        if parents and (df >= 3 or len(parents) > 1 or any(
+                p.casefold() in ("/user", "/tenant", "/file", "/document", "/share") for p in parents)):
+            return "different tenant or document paths"
+        if df >= 4 and df * 10 >= population and len(combined) > 1:
+            return "prevalent host with divergent resources"
+    return "shared host"
 
 
 def run_cross_channel_correlation(
@@ -183,13 +207,16 @@ def run_cross_channel_correlation(
     report_entities_map: Dict[int, Dict[int, Entity]] = defaultdict(dict)
     report_entity_excerpts: Dict[Tuple[int, int], str] = {}
     reference_sources = {}
-    frequent_refs = set()
+    frequent_ids = set()
+    resources = defaultdict(set)
 
     indicator_words = defaultdict(set)
     for link, ent in links:
         indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
-        if ent.entity_type == "campaign_reference":
+        if ent.entity_type == "url":
+            resources[link.report_id, _canonical_dedup_key(ent)].add(_resource(ent.normalized_value))
+        if ent.entity_type in ("campaign_reference", "upi"):
             key = (link.report_id, ent.id)
             # Prefer an explicit label over an instruction on repeated mentions.
             if key in reference_sources and reference_sources[key]["method"] == "reference_label":
@@ -199,8 +226,8 @@ def run_cross_channel_correlation(
             df = entity_doc_freq[ent.id]
             # Avoid treating one pair as widespread in a small population.
             if df >= 4 and df * 10 >= total_reports_in_db:
-                frequent_refs.add(ent.id)
-        if ent.entity_type in ("url", "domain", "phone", "email", "organisation", "campaign_reference"):
+                frequent_ids.add(ent.id)
+        if ent.entity_type in ("url", "domain", "phone", "email", "organisation", "campaign_reference", "upi"):
             report_entities_map[link.report_id][ent.id] = ent
             report_entity_excerpts[(link.report_id, ent.id)] = link.supporting_excerpt
 
@@ -273,16 +300,17 @@ def run_cross_channel_correlation(
             shared_ids = set(ents_a.keys()).intersection(ents_b.keys())
             reference_details = {}
             for eid in list(shared_ids):
-                if ents_a[eid].entity_type != "campaign_reference":
+                kind = ents_a[eid].entity_type
+                if kind not in ("campaign_reference", "upi"):
                     continue
                 left = reference_sources[rep_a.id, eid]
                 right = reference_sources[rep_b.id, eid]
-                if "reference_label" not in (left["method"], right["method"]):
+                if kind == "campaign_reference" and "reference_label" not in (left["method"], right["method"]):
                     shared_ids.remove(eid)
                     continue
                 reference_details[eid] = dict(
                     normalized=ents_a[eid].normalized_value, document_frequency=entity_doc_freq[eid],
-                    population=total_reports_in_db, frequent=eid in frequent_refs,
+                    population=total_reports_in_db, frequent=eid in frequent_ids, kind=kind,
                     source_a=left, source_b=right,
                 )
             semantic_sim = clamp_unit(float(sim_matrix[i, j]))
@@ -294,25 +322,39 @@ def run_cross_channel_correlation(
 
             # Deduplicate indicators (e.g., url + host domain share canonical key)
             dedup_shared: Dict[str, Tuple[Entity, float]] = {}
+            host_reasons = {}
+            weak_ids = shared_ids & frequent_ids
             all_matched_entities: List[Entity] = []
-            for eid in shared_ids:
+            # Host prevalence must come from the domain link, even when a URL
+            # was inserted first and is rarer than the corresponding domain.
+            for eid in sorted(shared_ids, key=lambda k: (ents_a[k].entity_type == "url", k)):
                 ent = ents_a[eid]
                 all_matched_entities.append(ent)
                 df = entity_doc_freq[eid]
                 raw_idf = math.log(1.0 + total_reports_in_db / (1.0 + df)) / math.log(1.0 + total_reports_in_db)
-                if ent.is_common_indicator or eid in frequent_refs:
+                c_key = _canonical_dedup_key(ent)
+                if ent.entity_type in ("domain", "url"):
+                    host = c_key.partition("::")[2]
+                    if c_key not in host_reasons:
+                        host_reasons[c_key] = _host_reason(
+                            host, resources.get((rep_a.id, c_key), set()),
+                            resources.get((rep_b.id, c_key), set()), df, total_reports_in_db)
+                    if host_reasons[c_key] not in ("shared resource", "shared host"):
+                        weak_ids.add(eid)
+                if ent.is_common_indicator or eid in weak_ids:
                     raw_idf *= 0.15  # Discount common public brands, toll-free numbers & URL shorteners
                 if ent.entity_type == "organisation":
                     raw_idf *= 0.65
-                c_key = _canonical_dedup_key(ent)
-                if c_key not in dedup_shared or raw_idf > dedup_shared[c_key][1]:
+                if (c_key not in dedup_shared or clamp_unit(raw_idf) > dedup_shared[c_key][1]
+                        or (ent.entity_type == "url" and dedup_shared[c_key][0].entity_type == "domain"
+                            and clamp_unit(raw_idf) == dedup_shared[c_key][1])):
                     dedup_shared[c_key] = (ent, clamp_unit(raw_idf))
 
             # Exact entity contribution (with anti-common-indicator guard)
             common_only = False
             if dedup_shared:
                 strong_count = sum(1 for ent, _ in dedup_shared.values()
-                                   if not ent.is_common_indicator and ent.id not in frequent_refs)
+                                   if not ent.is_common_indicator and ent.id not in weak_ids)
                 common_only = strong_count == 0
                 if common_only:
                     exact_score = clamp_unit(0.16 * min(2, len(dedup_shared)))
@@ -351,8 +393,7 @@ def run_cross_channel_correlation(
             # Keep scoring observable even for blocked pairs. Time and the
             # discounted indicators cannot supply independent corroboration.
             weak_only = bool(dedup_shared) and not any(
-                _distinctive(ent) or (ent.id in reference_details and ent.id not in frequent_refs
-                                      and not ent.is_common_indicator)
+                ent.entity_type != "organisation" and ent.id not in weak_ids and not ent.is_common_indicator
                 for ent, _ in dedup_shared.values()
             )
             diagnostic = False
@@ -369,7 +410,9 @@ def run_cross_channel_correlation(
                     reason = ("Common indicators without independent corroboration" if weak_only
                               else "Insufficient distinctive shared text")
                     if reference_details:
-                        reason += " (frequent reference requires independent support)"
+                        reason += " (frequent reference or payment destination requires independent support)"
+                    if host_reasons:
+                        reason += " (" + ", ".join(host_reasons.values()) + ")"
                     exclude(existing, reason)
                     # Zero-cutoff score inspections retain duplicate scores without
                     # promoting generic duplicates or rewriting reviewed history.
@@ -412,7 +455,7 @@ def run_cross_channel_correlation(
                 missing_evidence.append(
                     "External URLhaus threat-intelligence match not confirmed (unavailable or not configured — not treated as clean)."
                 )
-            if not any(e.entity_type in ("domain", "url", "phone", "email") for e in all_matched_entities):
+            if not any(e.entity_type in ("domain", "url", "phone", "email", "upi") for e in all_matched_entities):
                 missing_evidence.append("Missing shared technical contact/infrastructure indicator.")
 
             priority_tier = normalize_priority_tier(
@@ -439,8 +482,11 @@ def run_cross_channel_correlation(
                 explanation += " " + script_reason
             for ref in reference_details.values():
                 role = "frequent, discounted" if ref["frequent"] else "distinctive contextual match"
-                explanation += (f" Reference {ref['normalized']} appears in {ref['document_frequency']}"
-                                f" of {total_reports_in_db} reports ({role}, explicit label present).")
+                label = "UPI destination" if ref["kind"] == "upi" else "Reference"
+                explanation += (f" {label} {ref['normalized']} appears in {ref['document_frequency']}"
+                                f" of {total_reports_in_db} reports ({role}).")
+            for host_key, reason in host_reasons.items():
+                explanation += f" {host_key.partition('::')[2]}: {reason}."
             if existing is None:
                 rel = Relationship(
                     report_a_id=rep_a.id,
@@ -499,6 +545,7 @@ def run_cross_channel_correlation(
                             "excerpt_a": report_entity_excerpts.get((rep_a.id, ent.id), ""),
                             "excerpt_b": report_entity_excerpts.get((rep_b.id, ent.id), ""),
                             **reference_details.get(ent.id, {}),
+                            **({"host_assessment": host_reasons[c_key]} if c_key in host_reasons else {}),
                         }),
                     )
                 )

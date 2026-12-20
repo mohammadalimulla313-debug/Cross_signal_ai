@@ -1,0 +1,307 @@
+{
+  "all_negative": {
+    "FN": 90,
+    "FP": 0,
+    "TN": 7050,
+    "TP": 0,
+    "accuracy": 0.9873949579831933,
+    "balanced_accuracy": 0.5,
+    "f1": 0.0,
+    "fnr": 1.0,
+    "fpr": 0.0,
+    "mcc": null,
+    "n": 7140,
+    "precision": null,
+    "recall": 0.0,
+    "specificity": 1.0
+  },
+  "analysis_s": 0.096452900004806,
+  "campaigns": {
+    "connected": 7,
+    "connected_rate": 0.23333333333333334,
+    "exactly_two": 0,
+    "full": 7,
+    "full_rate": 0.23333333333333334,
+    "missed": 11,
+    "partial": 12
+  },
+  "contamination": {
+    "between_campaigns": 0,
+    "legitimate_edges": 0,
+    "legitimate_reports": [],
+    "mixed_campaign_groups": [],
+    "predicted_groups": 19
+  },
+  "dataset": {
+    "campaign_reports": 90,
+    "campaigns": 30,
+    "campaigns_by_channel_count": {
+      "1": 6,
+      "2": 6,
+      "3": 18
+    },
+    "channels": {
+      "call_transcript": 40,
+      "email": 40,
+      "sms": 40
+    },
+    "created": "2026-12-20",
+    "declaration": "Entirely fictional. No real case or personal data.",
+    "pairs": 7140,
+    "related": 90,
+    "reports": 120,
+    "seed": 3332026,
+    "sha256": {
+      "ground_truth.csv": "56453d3f99f4d84dbce6f1ff046c4e5c7b133dc8a49c391a2af0cc88be1c1ef0",
+      "membership.csv": "2ffe4394ba29a186619360d9781360158f21aef8677a61adf01fb885e063561a",
+      "reports.csv": "b7248d2f364d3959222c2abeb68ee4fc42d484fd5b58c97b138b1f4f99c3ddb8"
+    },
+    "standalone_legitimate": 30,
+    "synthetic": true,
+    "unrelated": 7050,
+    "version": "3B.3A-1.0"
+  },
+  "final_scores": 41,
+  "fn_stages": {
+    "prefilter": 57
+  },
+  "metrics": {
+    "call_transcript+call_transcript": {
+      "FN": 6,
+      "FP": 0,
+      "TN": 772,
+      "TP": 2,
+      "accuracy": 0.9923076923076923,
+      "balanced_accuracy": 0.625,
+      "f1": 0.4,
+      "fnr": 0.75,
+      "fpr": 0.0,
+      "mcc": 0.49806824776776054,
+      "n": 780,
+      "precision": 1.0,
+      "recall": 0.25,
+      "specificity": 1.0
+    },
+    "call_transcript+email": {
+      "FN": 18,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 4,
+      "accuracy": 0.98875,
+      "balanced_accuracy": 0.5909090909090909,
+      "f1": 0.3076923076923077,
+      "fnr": 0.8181818181818182,
+      "fpr": 0.0,
+      "mcc": 0.4239900951911877,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.18181818181818182,
+      "specificity": 1.0
+    },
+    "call_transcript+sms": {
+      "FN": 16,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 6,
+      "accuracy": 0.99,
+      "balanced_accuracy": 0.6363636363636364,
+      "f1": 0.42857142857142855,
+      "fnr": 0.7272727272727273,
+      "fpr": 0.0,
+      "mcc": 0.5196053639355906,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.2727272727272727,
+      "specificity": 1.0
+    },
+    "cross": {
+      "FN": 43,
+      "FP": 0,
+      "TN": 4734,
+      "TP": 23,
+      "accuracy": 0.9910416666666667,
+      "balanced_accuracy": 0.6742424242424243,
+      "f1": 0.5168539325842697,
+      "fnr": 0.6515151515151515,
+      "fpr": 0.0,
+      "mcc": 0.587663146874577,
+      "n": 4800,
+      "precision": 1.0,
+      "recall": 0.3484848484848485,
+      "specificity": 1.0
+    },
+    "email+email": {
+      "FN": 2,
+      "FP": 0,
+      "TN": 772,
+      "TP": 6,
+      "accuracy": 0.9974358974358974,
+      "balanced_accuracy": 0.875,
+      "f1": 0.8571428571428571,
+      "fnr": 0.25,
+      "fpr": 0.0,
+      "mcc": 0.864905784177604,
+      "n": 780,
+      "precision": 1.0,
+      "recall": 0.75,
+      "specificity": 1.0
+    },
+    "email+sms": {
+      "FN": 9,
+      "FP": 0,
+      "TN": 1578,
+      "TP": 13,
+      "accuracy": 0.994375,
+      "balanced_accuracy": 0.7954545454545454,
+      "f1": 0.7428571428571429,
+      "fnr": 0.4090909090909091,
+      "fpr": 0.0,
+      "mcc": 0.7665233197080819,
+      "n": 1600,
+      "precision": 1.0,
+      "recall": 0.5909090909090909,
+      "specificity": 1.0
+    },
+    "overall": {
+      "FN": 57,
+      "FP": 0,
+      "TN": 7050,
+      "TP": 33,
+      "accuracy": 0.9920168067226891,
+      "balanced_accuracy": 0.6833333333333333,
+      "f1": 0.5365853658536586,
+      "fnr": 0.6333333333333333,
+      "fpr": 0.0,
+      "mcc": 0.6030969275649414,
+      "n": 7140,
+      "precision": 1.0,
+      "recall": 0.36666666666666664,
+      "specificity": 1.0
+    },
+    "same": {
+      "FN": 14,
+      "FP": 0,
+      "TN": 2316,
+      "TP": 10,
+      "accuracy": 0.994017094017094,
+      "balanced_accuracy": 0.7083333333333334,
+      "f1": 0.5882352941176471,
+      "fnr": 0.5833333333333334,
+      "fpr": 0.0,
+      "mcc": 0.6435550404811972,
+      "n": 2340,
+      "precision": 1.0,
+      "recall": 0.4166666666666667,
+      "specificity": 1.0
+    },
+    "sms+sms": {
+      "FN": 6,
+      "FP": 0,
+      "TN": 772,
+      "TP": 2,
+      "accuracy": 0.9923076923076923,
+      "balanced_accuracy": 0.625,
+      "f1": 0.4,
+      "fnr": 0.75,
+      "fpr": 0.0,
+      "mcc": 0.49806824776776054,
+      "n": 780,
+      "precision": 1.0,
+      "recall": 0.25,
+      "specificity": 1.0
+    }
+  },
+  "run": {
+    "commit": "01e7715a12e0e0c8a917240e5c360729ca606194",
+    "config": {
+      "high_priority_threshold": 0.68,
+      "include_threat_intel": false,
+      "limit_reports": 250,
+      "low_priority_threshold": 0.22,
+      "medium_priority_threshold": 0.42,
+      "min_score": 0.18,
+      "temporal_window_hours": 72,
+      "weight_exact_entity": 0.36,
+      "weight_rarity": 0.22,
+      "weight_semantic": 0.22,
+      "weight_temporal": 0.12,
+      "weight_threat_intel": 0.08
+    },
+    "correlation_s": 0.22092700001667254,
+    "default_phone_region": "IN",
+    "evaluated": 7140,
+    "extraction": "regex and lexicon, no spaCy",
+    "extraction_s": 0.015728400001535192,
+    "ingestion_s": 0.600209399999585,
+    "phone_reports": 0,
+    "prediction_phase_s": 0.9193618999852333,
+    "pytest_peak_working_set_bytes": 242917376,
+    "python": "3.11.9",
+    "reports": 120,
+    "selects": {
+      "correlation": 8,
+      "ingestion": 446,
+      "verification_export": 5
+    },
+    "semantic": "tfidf-word-char-cosine-v1",
+    "sklearn": "1.9.1"
+  },
+  "scenarios": {
+    "courier": {
+      "positives": 9,
+      "recall": 0.7777777777777778,
+      "tp": 7
+    },
+    "ekyc": {
+      "positives": 9,
+      "recall": 0.1111111111111111,
+      "tp": 1
+    },
+    "investment": {
+      "positives": 9,
+      "recall": 0.2222222222222222,
+      "tp": 2
+    },
+    "jobs": {
+      "positives": 9,
+      "recall": 0.2222222222222222,
+      "tp": 2
+    },
+    "legal": {
+      "positives": 9,
+      "recall": 0.1111111111111111,
+      "tp": 1
+    },
+    "loan": {
+      "positives": 9,
+      "recall": 0.5555555555555556,
+      "tp": 5
+    },
+    "refund": {
+      "positives": 9,
+      "recall": 0.1111111111111111,
+      "tp": 1
+    },
+    "study": {
+      "positives": 9,
+      "recall": 0.5555555555555556,
+      "tp": 5
+    },
+    "subsidy": {
+      "positives": 9,
+      "recall": 0.6666666666666666,
+      "tp": 6
+    },
+    "upi": {
+      "positives": 9,
+      "recall": 0.3333333333333333,
+      "tp": 3
+    }
+  },
+  "stages": {
+    "candidate": 33,
+    "corroboration": 8,
+    "prefilter": 7099
+  },
+  "total_active_s": 1.0158147999900393
+}

@@ -1,0 +1,17 @@
+family,sample,before,after,after_key
+Indian shape,9876501234,1,1,+919876501234
+Indian shape,98765 01234,0,1,+919876501234
+Indian shape,98765-01234,0,1,+919876501234
+Indian shape,987 650 1234,1,1,+919876501234
+Indian shape,+91 9876501234,1,1,+919876501234
+Indian shape,+91 98765 01234,0,1,+919876501234
+Indian shape,+91 98765-01234,0,1,+919876501234
+Indian shape,+91 987 650 1234,1,1,+919876501234
+dummy leading zeros,0000012345,1,0,
+dummy leading zeros,00000 12345,0,0,
+dummy leading zeros,00000-12345,0,0,
+dummy leading zeros,000 001 2345,1,0,
+dummy leading zeros,+91 0000012345,1,0,
+dummy leading zeros,+91 00000 12345,0,0,
+dummy leading zeros,+91 00000-12345,0,0,
+dummy leading zeros,+91 000 001 2345,1,0,

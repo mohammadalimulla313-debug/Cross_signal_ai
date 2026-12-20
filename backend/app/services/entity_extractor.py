@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
-from .entity_normalizer import ORG_ALIASES, normalize_entity
+from .entity_normalizer import ORG_ALIASES, PHONE_PATTERN, normalize_entity
 
 # Optional spaCy model loading (never fails if model isn't downloaded)
 _SPACY_NLP = None
@@ -28,13 +29,26 @@ def _get_spacy_nlp():
 
 EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
 URL_RE = re.compile(
-    r"(?:https?://[^\s<>\"'\]\)]+)|"
-    r"(?:\b(?:www\.)?[a-zA-Z0-9-]{2,}\.(?:com|net|org|info|xyz|top|click|link|club|icu|vip|online|site|shop|cc|tk|ml|ga|cf|gq|us|io|co|biz|ly|gd|gy|id)(?:/[^\s<>\"'\]\)]*)?)",
-    re.IGNORECASE,
+    r"(?<![\w@.-])(?:https?://[^\s<>\"'“”‘’]+|"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+    r"(?::\d{1,5})?(?![\w@-]|\.[\w-]|:\d)(?:[/?#][^\s<>\"'“”‘’]*)?)",
+    re.I | re.ASCII,
 )
-PHONE_RE = re.compile(
-    r"(?<!\w)(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)"
+UPI_RE = re.compile(r"(?<![\w.+-])[\w-]+(?:\.[\w-]+)*@[a-z][a-z0-9-]{1,30}(?![\w-]|\.\w)", re.I | re.ASCII)
+PAYMENT_CUE = re.compile(
+    r"\b(?:upi|vpa|pay(?:ment)?|transfer|remit|send money|beneficiary|payee|deposit|"
+    r"merchant|collect request|bhejo|jama)\b", re.I)
+PHONE_RE = re.compile(r"(?<![\w+])" + PHONE_PATTERN + r"(?!\w)")
+_NON_PHONE = (
+    r"(?:otp|pin|passcode|password|authentication|verification|security|one[- ]time|"
+    r"account|acct|a/c|transaction|txn|utr|reference|ref|campaign|application|order|"
+    r"invoice|tracking|postal|postcode|zip|date|timestamp|amount|balance|rs|inr|usd|eur|gbp|rupees)"
 )
+_ID_BEFORE = re.compile(
+    r"(?:\b" + _NON_PHONE + r"\b(?:[ \t]+(?:code|id|no|number|ref|is)){0,3}[.:#= \t-]*|"
+    r"[₹$€£][ \t]*|(?:\b[0-9]+|\+)[ \t.-]+)$", re.I)
+_ID_AFTER = re.compile(
+    r"^(?:[ \t.-]+[0-9]|[ \t]*(?:is[ \t]+)?(?:your[ \t]+)?" + _NON_PHONE + r"\b)", re.I)
 DATE_RE = re.compile(
     r"\b(?:\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}/\d{2,4}|"
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
@@ -65,15 +79,16 @@ def _excerpt(text: str, start: int, end: int, radius: int = 45) -> str:
 
 
 _REFERENCE = re.compile(
-    r"\b(?:(?P<label>ref(?:erence)?|file|incident|docket|"
+    r"\b(?:(?P<label>ref(?:erence)?|file|incident|docket|consignment|manifest|slip|document|"
     r"(?:application|payment|transaction|transfer|campaign|claim|case|ticket|booking)"
     r"[ \t]+(?:ref(?:erence)?|id|number|no|code))|"
     r"(?:quote|mention|use|cite|provide)(?!\s+(?:ref(?:erence)?|file|application|payment|case)\b))"
-    r"\b\.?(?:[ \t]+(?:id|number|no\.?|is)\b)?[ \t]*[:#=]?[ \t]*#?[ \t]*"
-    r"(?P<value>[a-z0-9]{2,24}(?:[ \t]*[-‐‑‒–—_][ \t]*[a-z0-9]{2,12}){0,2})"
+    r"\b\.?(?:[ \t]+(?:ref(?:erence)?|id|number|no|is|marked)\b\.?)?[ \t]*[:#=]?[ \t]*#?[ \t]*"
+    r"(?P<value>[a-z0-9]{2,24}(?:[ \t]*[-‐‑‒–—_/][ \t]*[a-z0-9]{2,12}){1,2}|"
+    r"[a-z]{2,6}[ \t]+[0-9][a-z0-9]{1,9}(?:[ \t]+(?-i:[A-Z]{2,3})\b)?|[a-z0-9]{2,24})"
     r"(?![\w@/‐‑‒–—-]|\.[a-z0-9])", re.I | re.ASCII)
 _EXCLUDED_CONTEXT = re.compile(
-    r"\b(?:otp|pin|verification|verify|one[- ]time|passcode|password|authentication|"
+    r"\b(?:otp|pin|verification|verify|one[- ]time|passcode|password|authentication|auth|token|"
     r"postal|postcode|zip|branch|department|employee|form|tax|routing|sort|swift)"
     r"(?:\s+(?:code|id|number))?\s*[:#-]?\s*$", re.I)
 _AUTH_SUFFIX = re.compile(
@@ -97,7 +112,7 @@ def _valid_reference(raw: str) -> bool:
 
 
 def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
-    """Extract technical entities and contextual references with source offsets."""
+    """Extract contacts, infrastructure, payment handles and references with offsets."""
     if not text:
         return []
 
@@ -134,48 +149,89 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
             "supporting_excerpt": _excerpt(text, start, end),
         })
 
-    # 1. Emails (extract before URLs/domains so email domains don't collide as bare URLs unless appropriate)
-    email_spans: List[Tuple[int, int]] = []
-    for m in EMAIL_RE.finditer(text):
-        email_spans.append((m.start(), m.end()))
-        add_hit("email", m.group(0), m.start(), m.end(), "regex_email", 0.98)
-        # Also record sender/contact domain separately with clear provenance
-        dom_part = m.group(0).split("@", 1)[1]
-        dom_start = m.start() + m.group(0).index("@") + 1
-        add_hit("domain", dom_part, dom_start, m.end(), "email_domain_derivation", 0.92)
+    # Explicit URLs own their query/path, even when a value resembles a mailbox.
+    addresses = sorted([*EMAIL_RE.finditer(text), *UPI_RE.finditer(text)], key=lambda m: m.start())
+    address_spans = [m.span() for m in addresses]
+    contacts = []
 
-    # 2. URLs + derived domains
+    def overlaps(spans, start, end):
+        index = bisect_left(spans, (end,))
+        return index > 0 and spans[index - 1][1] > start
+
     for m in URL_RE.finditer(text):
-        s, e = m.start(), m.end()
-        if any(es <= s and e <= ee for es, ee in email_spans):
+        s = m.start()
+        scheme = re.match(r"https?://", m.group(), re.I)
+        if not scheme and overlaps(address_spans, s, s+1):
             continue
-        raw_url = m.group(0).rstrip(".,);!?'\"")
-        add_hit("url", raw_url, s, s + len(raw_url), "regex_url", 0.96)
-        url_for_parse = raw_url if re.match(r"^https?://", raw_url, re.I) else f"http://{raw_url}"
-        host = urlparse(url_for_parse).netloc
-        if host:
-            add_hit("domain", host, s, s + len(raw_url), "url_host_derivation", 0.95)
+        raw_url = m.group().rstrip(".,;:!?]}")
+        if raw_url.count(")") > raw_url.count("("):
+            raw_url = raw_url.removesuffix(")")
+        url_for_parse = raw_url if scheme else f"http://{raw_url}"
+        try:
+            parsed = urlparse(url_for_parse)
+            if not parsed.hostname or parsed.port == 0:
+                continue
+        except ValueError:
+            continue
+        end = s + len(raw_url)
+        contacts.append((s, end))
+        add_hit("url", raw_url, s, end, "regex_url", 0.96)
+        start = s + (scheme.end() if scheme else 0)
+        start += parsed.netloc.rfind("@") + 1
+        if raw_url[start-s:].startswith("["):
+            start += 1
+        host = raw_url[start-s:start-s+len(parsed.hostname)]
+        add_hit("domain", host, start, start + len(host), "url_host_derivation", 0.95)
 
-    # 3. Phone numbers
+    url_spans = contacts.copy()
+    for m in addresses:
+        if overlaps(url_spans, *m.span()):
+            continue
+        contacts.append(m.span())
+        if m.re is UPI_RE:
+            context = re.split(r"[.!?;\n]", text[max(0, m.start()-64):m.start()])[-1]
+            if (PAYMENT_CUE.search(context) and not re.search(r"\b(?:email|mail)\s*:?\s*$", context, re.I)
+                    or re.match(r"\s*\(?(?:UPI|VPA)\b", text[m.end():m.end()+20], re.I)):
+                add_hit("upi", m.group(), m.start(), m.end(), "context_upi", None)
+            continue
+        add_hit("email", m.group(), m.start(), m.end(), "regex_email", 0.98)
+        dom_part = m.group().split("@", 1)[1]
+        add_hit("domain", dom_part, m.end()-len(dom_part), m.end(), "email_domain_derivation", 0.92)
+
+    # Contact-like digits embedded in another identifier are not independent evidence.
+    occupied_contacts = sorted(contacts)
+    cursor = 0
     for m in PHONE_RE.finditer(text):
+        while cursor < len(occupied_contacts) and occupied_contacts[cursor][1] <= m.start():
+            cursor += 1
+        if (_ID_BEFORE.search(text[max(0, m.start()-64):m.start()])
+                or _ID_AFTER.match(text[m.end():m.end()+48])
+                or (cursor < len(occupied_contacts) and occupied_contacts[cursor][0] < m.end())):
+            continue
         add_hit("phone", m.group(0), m.start(), m.end(), "regex_phone", 0.93)
 
     # 4. Dates
     for m in DATE_RE.finditer(text):
-        add_hit("date", m.group(0), m.start(), m.end(), "regex_date", 0.90)
+        if not overlaps(occupied_contacts, *m.span()):
+            add_hit("date", m.group(0), m.start(), m.end(), "regex_date", 0.90)
 
     # 5. Monetary amounts
     for m in AMOUNT_RE.finditer(text):
-        add_hit("amount", m.group(0), m.start(), m.end(), "regex_amount", 0.94)
+        if not overlaps(occupied_contacts, *m.span()):
+            add_hit("amount", m.group(0), m.start(), m.end(), "regex_amount", 0.94)
 
     # 6. Organisations (lexicon + optional spaCy NER)
     for m in ORG_LEXICON_RE.finditer(text):
+        if overlaps(occupied_contacts, *m.span()):
+            continue
         add_hit("organisation", m.group(0), m.start(), m.end(), "lexicon_ner", 0.91)
 
     nlp = _get_spacy_nlp()
     if nlp is not None:
         doc = nlp(text[:25000])
         for ent in doc.ents:
+            if overlaps(occupied_contacts, ent.start_char, ent.end_char):
+                continue
             if ent.label_ == "ORG" and len(ent.text.strip()) >= 2:
                 add_hit("organisation", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.82)
             elif ent.label_ == "MONEY":

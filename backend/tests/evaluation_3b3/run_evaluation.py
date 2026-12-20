@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from inspect import signature
 from itertools import combinations
 import json
+import os
 from pathlib import Path
 import platform
 import subprocess
@@ -19,7 +20,9 @@ from backend.app.models import Entity, ReportEntity, Report, Relationship, Threa
 from backend.app.services import correlation_engine as engine, file_processor, entity_extractor
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "results"
+OUT = ROOT / ("results_3b4a" if os.getenv("CROSSSIGNAL_EVAL_3B4A") == "1" else "results")
+if os.getenv("CROSSSIGNAL_EVAL_BATCH1") == "1":
+    OUT = ROOT / "results_batch1"
 
 
 def peak_bytes():
@@ -169,5 +172,10 @@ def test_predict(test_client):
                 reports=len(mapping), evaluated=result["pairs_evaluated"], selects=dict(counts),
                 ingestion_s=ingestion, extraction_s=sum(extraction), correlation_s=elapsed,
                 prediction_phase_s=perf_counter()-start, pytest_peak_working_set_bytes=peak_bytes())
+    if OUT.name in ("results_3b4a", "results_batch1"):
+        from backend.app.config import get_settings
+        meta["default_phone_region"] = get_settings().default_phone_region
+        meta["phone_reports"] = sum(any(x.startswith("phone:") for x in values)
+                                    for values in entities.values())
     (OUT / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf8")
     print(meta)

@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Optional, Tuple
 from urllib.parse import urlparse
 
+from ..config import get_settings
+
 URL_SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "t.ly", "is.gd", "rb.gy", "ow.ly",
     "cutt.ly", "shorturl.at", "wa.me", "rebrand.ly", "lnkd.in", "s.id",
@@ -78,11 +80,19 @@ def normalize_url(raw_url: str) -> Tuple[str, bool]:
     if not re.match(r"^https?://", cleaned, re.IGNORECASE):
         cleaned = f"http://{cleaned}"
     parsed = urlparse(cleaned)
-    host, is_common = normalize_domain(parsed.netloc)
-    path = re.sub(r"/+", "/", parsed.path or "")
+    host, is_common = normalize_domain(parsed.hostname or "")
+    try:
+        port = parsed.port
+    except ValueError:
+        return "", False
+    if port is not None:
+        host += f":{port}"
+    path = parsed.path
     if path == "/":
         path = ""
     norm = f"{parsed.scheme.lower()}://{host}{path}"
+    if parsed.params:
+        norm += f";{parsed.params}"
     if parsed.query:
         norm += f"?{parsed.query}"
     return norm, is_common
@@ -93,25 +103,38 @@ def normalize_email(raw_email: str) -> Tuple[str, bool]:
     return cleaned, False
 
 
+TOLL_FREE = ("800", "888", "877", "866", "855", "844", "833")
+PHONE_PATTERN = (
+    r"(?:(?:\+[1-9][0-9]{0,2}|\(\+?[1-9][0-9]?\)|0)[ \t.-]?|(?:91|1)[ \t-])?"
+    r"(?:[0-9]{5}[ \t-][0-9]{5}|(?:\([0-9]{3}\)|[0-9]{3})[ \t.-]?[0-9]{3}[ \t.-]?[0-9]{4})"
+)
+
+
 def normalize_phone(raw_phone: str) -> Tuple[str, bool]:
-    """Conservatively normalize phone numbers without fabricating country codes."""
+    """Validate structure only. No inference of subscriber ownership or allocation."""
     raw = (raw_phone or "").strip()
-    has_plus = raw.startswith("+")
+    local_key = raw.startswith("local:")
+    if local_key:
+        raw = raw[6:]
+    if not re.fullmatch(PHONE_PATTERN, raw):
+        return "", False
     digits = re.sub(r"\D", "", raw)
-    if not digits:
-        return raw, False
-    is_toll_free = (
-        digits.startswith(("800", "888", "877", "866", "855", "844", "833"))
-        or digits.startswith(("1800", "1888", "1877", "1866", "1855", "1844", "1833"))
-    )
-    if has_plus:
-        return f"+{digits}", is_toll_free
-    if len(digits) == 11 and digits.startswith("1"):
-        return f"+{digits}", is_toll_free
-    if len(digits) == 10:
-        # Preserve ambiguity if non-US; standardize 10-digit NANP format consistently
-        return f"nanp:{digits}", is_toll_free
-    return digits, is_toll_free
+    national = digits[-10:]
+    prefix = digits[:-10]
+    if len(set(national)) == 1 or national.startswith("00"):
+        return "", False
+    if prefix and prefix != "0":
+        # Do not reinterpret an extra subscriber digit as part of a known code.
+        if local_key or any(digits.startswith(cc) and prefix != cc for cc in ("91", "1")):
+            return "", False
+        if prefix == "91" and national[0] not in "6789":
+            return "", False
+        return "+" + digits, prefix == "1" and national.startswith(TOLL_FREE)
+    if not local_key and get_settings().default_phone_region.strip().upper() == "IN":
+        if national[0] not in "6789":
+            return "", False
+        return "+91" + national, False
+    return "local:" + digits, national.startswith(TOLL_FREE)
 
 
 def normalize_organisation(raw_org: str) -> Tuple[str, bool]:
@@ -163,8 +186,10 @@ def normalize_amount(raw_amount: str) -> Tuple[str, bool]:
 def normalize_entity(entity_type: str, raw_value: str) -> Tuple[str, bool]:
     """Dispatch normalization strictly by entity_type (never merging distinct types)."""
     et = entity_type.lower()
+    if et == "upi":
+        return raw_value.strip().casefold(), False
     if et == "campaign_reference":
-        return re.sub(r"\s*[-‐‑‒–—_]\s*", "-", raw_value.strip()).upper(), False
+        return re.sub(r"\s*[-‐‑‒–—_/]\s*|\s+", "-", raw_value.strip()).upper(), False
     if et == "url":
         return normalize_url(raw_value)
     if et == "domain":

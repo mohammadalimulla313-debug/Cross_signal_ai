@@ -2,6 +2,7 @@
 import csv
 import json
 import math
+import os
 from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
@@ -10,7 +11,9 @@ from time import perf_counter
 from validate_dataset import validate
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT / "results"
+OUT = ROOT / ("results_3b4a" if os.getenv("CROSSSIGNAL_EVAL_3B4A") == "1" else "results")
+if os.getenv("CROSSSIGNAL_EVAL_BATCH1") == "1":
+    OUT = ROOT / "results_batch1"
 
 
 def read(path):
