@@ -1,0 +1,15 @@
+{
+  "provider": "tfidf",
+  "version": "tfidf-word-char-cosine-v1",
+  "load_seconds": 0.0,
+  "spacy": "3.8.0",
+  "ner_load_seconds": 6.6555429,
+  "ner_types": [
+    "date",
+    "location",
+    "person"
+  ],
+  "english_hindi": 0.0,
+  "english_hinglish": 0.012810587870467342,
+  "english_control": 0.021241226289254345
+}

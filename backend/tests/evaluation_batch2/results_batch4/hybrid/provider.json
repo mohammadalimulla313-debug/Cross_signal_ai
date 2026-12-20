@@ -1,0 +1,19 @@
+{
+  "provider": "hybrid",
+  "version": "hybrid/sentence-transformers/multilingual-MiniLM",
+  "load_seconds": 10.319874699984211,
+  "spacy": "3.8.0",
+  "ner_load_seconds": 5.330700999998953,
+  "ner_types": [
+    "date",
+    "location",
+    "person"
+  ],
+  "english_hindi": 0.9143437147140503,
+  "english_hinglish": 0.5672467350959778,
+  "english_control": 0.021241226289254345,
+  "dimension": 384,
+  "torch": "2.16.0+cpu",
+  "device": "cpu",
+  "cache_reuse": true
+}

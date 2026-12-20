@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import tuple_
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -43,6 +44,8 @@ def parse_uploaded_payload(
 
     if ch == "email" and ext == ".eml":
         parsed = parse_eml_bytes(raw_bytes)
+        if not any(parsed["metadata"].get(k) for k in ("from", "sender", "subject", "to", "recipient")):
+            raise ValidationFailedError("Email needs a sender, recipient or subject")
         return [{
             "original_content": parsed["text"],
             "metadata": parsed["metadata"],
@@ -77,11 +80,20 @@ def parse_uploaded_payload(
         }]
 
     if ext == ".csv":
-        reader = csv.DictReader(io.StringIO(decoded))
-        if not reader.fieldnames:
+        reader = csv.DictReader(io.StringIO(decoded.lstrip("\ufeff")), strict=True)
+        try:
+            fields = reader.fieldnames
+            records = list(reader)
+        except csv.Error as exc:
+            raise ValidationFailedError("Malformed CSV quoting or oversized field") from exc
+        if not fields:
             raise ValidationFailedError("CSV file has no header row")
         rows: List[Dict[str, Any]] = []
-        for idx, row in enumerate(reader):
+        if len(set(f.strip().casefold() for f in fields)) != len(fields):
+            raise ValidationFailedError("Duplicate CSV column")
+        for idx, row in enumerate(records):
+            if None in row or None in row.values():
+                raise ValidationFailedError(f"Malformed CSV row {idx+2}")
             norm_row = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k is not None}
             content = (
                 norm_row.get("content")
@@ -254,8 +266,13 @@ def extract_and_store_entities(db: Session, report: Report) -> List[ReportEntity
     """Run NLP extraction on a report and upsert normalized entities."""
     # Clear existing links for idempotent re-analysis
     existing_links = db.query(ReportEntity).filter(ReportEntity.report_id == report.id).all()
-    for lnk in existing_links:
-        db.delete(lnk)
+    if existing_links:
+        old_ids = {link.entity_id for link in existing_links}
+        old = {e.id:e for e in db.query(Entity).filter(Entity.id.in_(old_ids))}
+        for link in existing_links:
+            ent = old[link.entity_id]
+            ent.frequency = max(0, ent.frequency-1)
+            db.delete(link)
     db.flush()
 
     extracted = extract_entities_from_text(report.original_content)
@@ -266,15 +283,15 @@ def extract_and_store_entities(db: Session, report: Report) -> List[ReportEntity
     else:
         obs_time = obs_time.astimezone(timezone.utc)
 
+    keys = list({(item["entity_type"], item["normalized_value"]) for item in extracted})
+    entities = {}
+    for i in range(0, len(keys), 400):
+        existing = db.query(Entity).filter(
+            tuple_(Entity.entity_type, Entity.normalized_value).in_(keys[i:i+400]))
+        entities.update({(e.entity_type, e.normalized_value): e for e in existing})
     for item in extracted:
-        ent = (
-            db.query(Entity)
-            .filter(
-                Entity.entity_type == item["entity_type"],
-                Entity.normalized_value == item["normalized_value"],
-            )
-            .first()
-        )
+        key = (item["entity_type"], item["normalized_value"])
+        ent = entities.get(key)
         if ent is None:
             ent = Entity(
                 entity_type=item["entity_type"],
@@ -285,6 +302,7 @@ def extract_and_store_entities(db: Session, report: Report) -> List[ReportEntity
                 first_observed=obs_time,
                 last_observed=obs_time,
             )
+            entities[key] = ent
             db.add(ent)
             db.flush()
             db.add(

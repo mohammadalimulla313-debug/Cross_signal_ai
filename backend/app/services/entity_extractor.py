@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from pathlib import Path
+from threading import Lock
 from ..config import get_settings
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
@@ -12,22 +13,24 @@ from urllib.parse import urlparse
 from .entity_normalizer import ORG_ALIASES, PHONE_PATTERN, normalize_entity
 
 # Optional spaCy model loading (never fails if model isn't downloaded)
+_NER_LOCK = Lock()
 _SPACY_NLP = None
 _SPACY_CHECKED = False
 
 
 def _get_spacy_nlp():
     global _SPACY_NLP, _SPACY_CHECKED
-    if _SPACY_CHECKED:
+    with _NER_LOCK:
+        if not _SPACY_CHECKED:
+            try:
+                import spacy
+                local = get_settings().spacy_model_path
+                _SPACY_NLP = spacy.load(Path(local) if local else "en_core_web_sm",
+                                        exclude=["parser", "tagger", "lemmatizer", "attribute_ruler"])
+            except Exception:
+                _SPACY_NLP = None
+            _SPACY_CHECKED = True
         return _SPACY_NLP
-    _SPACY_CHECKED = True
-    try:
-        import spacy
-        local = get_settings().spacy_model_path
-        _SPACY_NLP = spacy.load(Path(local) if local else "en_core_web_sm")
-    except Exception:
-        _SPACY_NLP = None
-    return _SPACY_NLP
 
 
 EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
@@ -233,19 +236,6 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
             continue
         add_hit("organisation", m.group(0), m.start(), m.end(), "lexicon_ner", 0.91)
 
-    nlp = _get_spacy_nlp()
-    if nlp is not None:
-        doc = nlp(text[:25000])
-        for ent in doc.ents:
-            if overlaps(occupied_contacts, ent.start_char, ent.end_char):
-                continue
-            if ent.label_ == "ORG" and len(ent.text.strip()) >= 2:
-                add_hit("organisation", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.82)
-            elif ent.label_ == "MONEY":
-                add_hit("amount", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.80)
-            elif ent.label_ == "DATE":
-                add_hit("date", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.78)
-
     occupied = sorted((hit["start_offset"], hit["end_offset"]) for hit in found)
     cursor = 0
     for match in _REFERENCE.finditer(text):
@@ -261,6 +251,29 @@ def extract_entities_from_text(text: str) -> List[Dict[str, Any]]:
             continue
         method = "reference_label" if match["label"] else "reference_instruction"
         add_hit("campaign_reference", raw, start, end, method, None)
+
+    nlp = _get_spacy_nlp()
+    if nlp is not None and re.search(r"[A-Za-z]{3}", text):
+        doc = nlp(text[:25000])
+        spans = sorted((hit["start_offset"], hit["end_offset"]) for hit in found)
+        cursor = 0
+        for ent in doc.ents:
+            while cursor < len(spans) and spans[cursor][1] <= ent.start_char:
+                cursor += 1
+            if cursor < len(spans) and spans[cursor][0] < ent.end_char:
+                continue
+            if ent.label_ in {"PERSON", "GPE", "LOC"}:
+                # English display evidence only. Never a direct campaign key.
+                if (ent.label_ != "PERSON" or len(ent) >= 2) and all(
+                        token.is_alpha and token.is_title for token in ent):
+                    kind = "person" if ent.label_ == "PERSON" else "location"
+                    add_hit(kind, ent.text, ent.start_char, ent.end_char, "spacy_ner", None)
+            elif ent.label_ == "ORG" and re.fullmatch(r"[A-Za-z][A-Za-z &.]{2,80}", ent.text):
+                add_hit("organisation", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.82)
+            elif ent.label_ == "MONEY":
+                add_hit("amount", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.80)
+            elif ent.label_ == "DATE":
+                add_hit("date", ent.text, ent.start_char, ent.end_char, "spacy_ner", 0.78)
 
     found.sort(key=lambda item: (item["start_offset"], item["entity_type"]))
     return found

@@ -34,8 +34,8 @@ def stats(rows):
     return m
 
 
-def score(name):
-    path = OUT/name
+def score(name, output=OUT):
+    path = output/name
     pred = read(path/"predictions.csv")
     meta = json.loads((path/"run.json").read_text())
     assert len(pred) == len(set(map(key,pred))) == meta["evaluated"]
@@ -79,12 +79,12 @@ def score(name):
     return result
 
 
-if __name__ == "__main__":
+def summarize(output):
     validate()
     assert check_old() == json.loads((EXISTING/"manifest.json").read_text())
-    summary = {n:score(n) for n in [*PAIRED,"existing","independent"]}
-    (OUT/"metrics.json").write_text(json.dumps(summary,indent=2))
-    with (OUT/"metrics.csv").open("w",newline="") as f:
+    summary = {n:score(n, output) for n in [*PAIRED,"existing","independent"]}
+    (output/"metrics.json").write_text(json.dumps(summary,indent=2))
+    with (output/"metrics.csv").open("w",newline="") as f:
         writer = csv.DictWriter(f,["dataset","scope",*summary["existing"]["overall"]])
         writer.writeheader()
         for n,report in summary.items():
@@ -94,3 +94,7 @@ if __name__ == "__main__":
             for lang,stats_row in report.get("language_endpoint",{}).items():
                 writer.writerow(dict(dataset=n,scope=lang,**stats_row))
             print(n,report["overall"],report.get("campaigns",""))
+
+
+if __name__ == "__main__":
+    summarize(OUT)

@@ -27,8 +27,9 @@ from ...utils.validators import ALLOWED_CASE_STATUSES
 router = APIRouter(prefix="/cases", tags=["cases"])
 
 
-def _serialize_case(db: Session, case: InvestigationCase) -> Dict[str, Any]:
-    rep_ids = [cr.report_id for cr in db.query(CaseReport).filter(CaseReport.case_id == case.id).all()]
+def _serialize_case(db: Session, case: InvestigationCase, rep_ids=None) -> Dict[str, Any]:
+    if rep_ids is None:
+        rep_ids = [cr.report_id for cr in db.query(CaseReport).filter(CaseReport.case_id == case.id).all()]
     return CaseOut(
         id=case.id,
         case_uid=case.case_uid,
@@ -61,9 +62,8 @@ def create_case(
     db.add(case)
     db.flush()
 
-    for rid in set(payload.report_ids):
-        if db.query(Report).filter(Report.id == rid).first():
-            db.add(CaseReport(case_id=case.id, report_id=rid))
+    for rid, in db.query(Report.id).filter(Report.id.in_(payload.report_ids)):
+        db.add(CaseReport(case_id=case.id, report_id=rid))
 
     record_audit_log(
         db,
@@ -90,9 +90,12 @@ def create_case(
 @router.get("")
 def list_cases(db: Session = Depends(get_db)) -> Dict[str, Any]:
     rows = db.query(InvestigationCase).order_by(InvestigationCase.updated_at.desc()).all()
+    members = {row.id: [] for row in rows}
+    for case_id, report_id in db.query(CaseReport.case_id, CaseReport.report_id):
+        members[case_id].append(report_id)
     return {
         "total": len(rows),
-        "items": [_serialize_case(db, c) for c in rows],
+        "items": [_serialize_case(db, c, members[c.id]) for c in rows],
     }
 
 
@@ -147,10 +150,9 @@ def add_case_reports(
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
     existing = {cr.report_id for cr in db.query(CaseReport).filter(CaseReport.case_id == c.id).all()}
     added = []
-    for rid in set(payload.report_ids):
-        if rid not in existing and db.query(Report).filter(Report.id == rid).first():
-            db.add(CaseReport(case_id=c.id, report_id=rid))
-            added.append(rid)
+    for rid, in db.query(Report.id).filter(Report.id.in_(set(payload.report_ids)-existing)):
+        db.add(CaseReport(case_id=c.id, report_id=rid))
+        added.append(rid)
     c.updated_at = datetime.now(timezone.utc)
     record_audit_log(db, action="case_reports_added", target_type="case", target_id=c.id, actor=user.email, details={"added": added})
     db.commit()
@@ -170,7 +172,7 @@ def add_case_note(
         raise HTTPException(status_code=404, detail=f"Case {case_id} not found")
     notes = json.loads(c.notes_json or "[]")
     notes.append({
-        "author": payload.author or user.full_name,
+        "author": user.full_name.strip() or user.email,
         "note": payload.note,
         "created_at": datetime.now(timezone.utc).isoformat(),
     })

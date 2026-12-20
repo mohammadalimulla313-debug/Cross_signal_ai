@@ -48,7 +48,7 @@ def test_predict(test_client):
     predict(test_client, rows, OUT)
 
 
-def predict(test_client, rows, output, *, infer_groups=False):
+def predict(test_client, rows, output, *, infer_groups=False, real_provider=None):
     start = perf_counter()
     repo = ROOT.parents[2]
     commit = subprocess.check_output(
@@ -131,6 +131,16 @@ def predict(test_client, rows, output, *, infer_groups=False):
             saved = {(r.report_a_id, r.report_b_id): r for r in db.query(Relationship)}
             assert set(result["relationship_ids"]) == {r.id for r in saved.values()}
             assert len(saved) == db.query(Relationship).count()
+            if real_provider:
+                from backend.app.models import RelationshipEvidence
+                from math import fsum
+                parts_by_id = defaultdict(list)
+                for rid, part in db.query(RelationshipEvidence.relationship_id,
+                                          RelationshipEvidence.weight_contribution):
+                    parts_by_id[rid].append(part)
+                for rel in saved.values():
+                    assert rel.semantic_model_version == engine.SEMANTIC_ENGINE.model_version
+                    assert abs(fsum(parts_by_id[rel.id]) - rel.overall_score) <= 0.000050001
             entities = defaultdict(set)
             for rid, kind, value in db.query(ReportEntity.report_id, Entity.entity_type,
                                              Entity.normalized_value).join(Entity, ReportEntity.entity_id == Entity.id):
@@ -147,8 +157,13 @@ def predict(test_client, rows, output, *, infer_groups=False):
             event.remove(bind, "before_cursor_execute", count)
     assert set(saved).isdisjoint(exclusions)
     assert set(saved) | set(exclusions) == set(combinations(sorted(mapping), 2))
-    assert engine.SEMANTIC_ENGINE.model_version.startswith("tfidf")
-    assert entity_extractor._SPACY_NLP is None
+    if real_provider is None:
+        assert engine.SEMANTIC_ENGINE.model_version.startswith("tfidf")
+        assert entity_extractor._SPACY_NLP is None
+    else:
+        assert engine.SEMANTIC_ENGINE.provider == real_provider
+        assert engine.SEMANTIC_ENGINE.fallback_reason is None
+        assert entity_extractor._SPACY_NLP is not None
     predictions = []
     for pair in combinations(sorted(mapping), 2):
         a, b = pair
@@ -183,6 +198,9 @@ def predict(test_client, rows, output, *, infer_groups=False):
                 reports=len(mapping), evaluated=result["pairs_evaluated"], selects=dict(counts),
                 ingestion_s=ingestion, extraction_s=sum(extraction), correlation_s=elapsed,
                 prediction_phase_s=perf_counter()-start, pytest_peak_working_set_bytes=peak_bytes())
+    if real_provider:
+        meta.update(extraction="regex, lexicon and spaCy English NER", provider=real_provider,
+                    contributions_verified=len(saved))
     if infer_groups:
         meta["campaign_s"] = campaign_time
         (output / "inferred_groups.json").write_text(json.dumps(groups, indent=2), encoding="utf8")

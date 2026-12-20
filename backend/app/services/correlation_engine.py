@@ -233,7 +233,8 @@ def run_cross_channel_correlation(
     for link, ent in links:
         if ent.entity_type == "upi":
             destinations[link.report_id].add(ent.id)
-        indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
+        if ent.entity_type not in ("person", "location"):
+            indicator_words[link.report_id].update(re.findall(r"[^\W\d_]+", link.original_value.casefold()))
         # Exclude dates & amounts from primary infrastructure matching (dates used in temporal module)
         if ent.entity_type == "url":
             resources[link.report_id, _canonical_dedup_key(ent)].add(_resource(ent.normalized_value))
@@ -356,7 +357,7 @@ def run_cross_channel_correlation(
                 continue
             # Use one semantic signal. A longer account can contain the complete
             # shorter instruction even when raw word overlap is modest.
-            if contextual_reason and (retrieval == "contextual overlap" or (instruction and not shared_ids)):
+            if contextual_reason and not shared_ids:
                 semantic_sim = max(raw_cosine, clamp_unit(contextual_score))
 
             # Deduplicate indicators (e.g., url + host domain share canonical key)

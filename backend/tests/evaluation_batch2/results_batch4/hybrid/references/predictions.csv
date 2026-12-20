@@ -1,0 +1,277 @@
+report_a_id,report_b_id,channels,predicted,stage,shared_entities,exact_entity_score,rarity_score,semantic_score,temporal_score,threat_intel_score,final,reason
+000,001,email+sms,1,candidate,campaign_reference:RIV-7KD,0.6,0.6826,0.425,0.875,0.0,0.5647,"Heuristic priority score 0.5647 (medium) for email <-> sms. Shared canonical indicators: campaign_reference:RIV-7KD. Eligible through independent structured evidence. Minimum score 0.1800. Retrieved by shared entity. Semantic similarity=0.4250 (hybrid/sentence-transformers/multilingual-MiniLM cosine=0.4250, context=0.0000). Rarity=0.6826. Confirmed URLhaus matches=0. Normalized contributions exact_entity=0.216000, rarity=0.150172, semantic=0.093500, temporal=0.105000, threat_intel=0.000000. Temporal proximity=0.875. Requires analyst verification before confirmation. Reference RIV-7KD appears in 2 of 24 reports (distinctive contextual match)."
+000,002,email+sms,0,prefilter,,,,0.2031,,,,No eligible shared evidence and insufficient similarity
+000,003,call_transcript+email,0,prefilter,,,,0.203,,,,No eligible shared evidence and insufficient similarity
+000,004,call_transcript+email,0,prefilter,,,,0.2175,,,,No eligible shared evidence and insufficient similarity
+000,005,email+email,0,corroboration,,0.0,0.0,0.395,0.0,0.0,0.0869,Insufficient distinctive shared text
+000,006,email+email,0,prefilter,,,,0.2797,,,,No eligible shared evidence and insufficient similarity
+000,007,email+email,0,prefilter,,,,0.1047,,,,No eligible shared evidence and insufficient similarity
+000,008,call_transcript+email,0,prefilter,,,,0.2166,,,,No eligible shared evidence and insufficient similarity
+000,009,call_transcript+email,0,prefilter,,,,0.2737,,,,No eligible shared evidence and insufficient similarity
+000,010,email+sms,0,prefilter,,,,0.2712,,,,No eligible shared evidence and insufficient similarity
+000,011,email+sms,0,corroboration,,0.0,0.0,0.3738,0.0,0.0,0.0822,Insufficient distinctive shared text
+000,012,email+email,0,prefilter,,,,0.0758,,,,No eligible shared evidence and insufficient similarity
+000,013,call_transcript+email,0,prefilter,,,,0.0954,,,,No eligible shared evidence and insufficient similarity
+000,014,email+sms,0,prefilter,,,,0.1919,,,,No eligible shared evidence and insufficient similarity
+000,015,email+email,0,prefilter,,,,0.3228,,,,No eligible shared evidence and insufficient similarity
+000,016,email+email,0,prefilter,,,,0.2767,,,,No eligible shared evidence and insufficient similarity
+000,017,email+sms,0,prefilter,,,,0.1986,,,,No eligible shared evidence and insufficient similarity
+000,018,call_transcript+email,0,prefilter,,,,0.1777,,,,No eligible shared evidence and insufficient similarity
+000,019,call_transcript+email,0,prefilter,,,,0.3132,,,,No eligible shared evidence and insufficient similarity
+000,020,email+email,0,prefilter,,,,0.1499,,,,No eligible shared evidence and insufficient similarity
+000,021,email+email,0,prefilter,,,,0.1714,,,,No eligible shared evidence and insufficient similarity
+000,022,email+sms,0,prefilter,,,,0.2335,,,,No eligible shared evidence and insufficient similarity
+000,023,email+sms,0,prefilter,,,,0.2441,,,,No eligible shared evidence and insufficient similarity
+001,002,sms+sms,0,prefilter,,,,0.1353,,,,No eligible shared evidence and insufficient similarity
+001,003,call_transcript+sms,0,corroboration,,0.0,0.0,0.3644,0.0,0.0,0.0802,Insufficient distinctive shared text
+001,004,call_transcript+sms,0,prefilter,,,,0.0985,,,,No eligible shared evidence and insufficient similarity
+001,005,email+sms,0,prefilter,,,,0.103,,,,No eligible shared evidence and insufficient similarity
+001,006,email+sms,0,prefilter,,,,0.2544,,,,No eligible shared evidence and insufficient similarity
+001,007,email+sms,0,prefilter,,,,0.2823,,,,No eligible shared evidence and insufficient similarity
+001,008,call_transcript+sms,0,prefilter,,,,0.1956,,,,No eligible shared evidence and insufficient similarity
+001,009,call_transcript+sms,0,corroboration,,0.0,0.0,0.3656,0.0,0.0,0.0804,Insufficient distinctive shared text
+001,010,sms+sms,0,prefilter,,,,0.2319,,,,No eligible shared evidence and insufficient similarity
+001,011,sms+sms,0,prefilter,,,,0.2397,,,,No eligible shared evidence and insufficient similarity
+001,012,email+sms,0,prefilter,,,,0.1437,,,,No eligible shared evidence and insufficient similarity
+001,013,call_transcript+sms,0,prefilter,,,,0.0832,,,,No eligible shared evidence and insufficient similarity
+001,014,sms+sms,0,prefilter,,,,0.2166,,,,No eligible shared evidence and insufficient similarity
+001,015,email+sms,0,corroboration,,0.0,0.0,0.3655,0.0,0.0,0.0804,Insufficient distinctive shared text
+001,016,email+sms,0,prefilter,,,,0.1314,,,,No eligible shared evidence and insufficient similarity
+001,017,sms+sms,0,prefilter,,,,0.2236,,,,No eligible shared evidence and insufficient similarity
+001,018,call_transcript+sms,0,corroboration,,0.0,0.0,0.5178,0.0,0.0,0.1139,Insufficient distinctive shared text
+001,019,call_transcript+sms,0,prefilter,,,,0.242,,,,No eligible shared evidence and insufficient similarity
+001,020,email+sms,0,prefilter,,,,0.1424,,,,No eligible shared evidence and insufficient similarity
+001,021,email+sms,0,prefilter,,,,0.1292,,,,No eligible shared evidence and insufficient similarity
+001,022,sms+sms,0,prefilter,,,,0.2712,,,,No eligible shared evidence and insufficient similarity
+001,023,sms+sms,0,prefilter,,,,0.2909,,,,No eligible shared evidence and insufficient similarity
+002,003,call_transcript+sms,1,candidate,campaign_reference:TP89K46,0.6,0.6826,0.4444,0.9167,0.0,0.5739,"Heuristic priority score 0.5739 (medium) for call_transcript <-> sms. Shared canonical indicators: campaign_reference:TP89K46. Eligible through independent structured evidence. Minimum score 0.1800. Retrieved by shared entity. Semantic similarity=0.4444 (hybrid/sentence-transformers/multilingual-MiniLM cosine=0.4444, context=0.0000). Rarity=0.6826. Confirmed URLhaus matches=0. Normalized contributions exact_entity=0.216000, rarity=0.150172, semantic=0.097768, temporal=0.110004, threat_intel=0.000000. Temporal proximity=0.917. Requires analyst verification before confirmation. Reference TP89K46 appears in 2 of 24 reports (distinctive contextual match)."
+002,004,call_transcript+sms,0,prefilter,,,,0.1151,,,,No eligible shared evidence and insufficient similarity
+002,005,email+sms,0,prefilter,,,,0.1237,,,,No eligible shared evidence and insufficient similarity
+002,006,email+sms,0,corroboration,,0.0,0.0,0.3963,0.0,0.0,0.0872,Insufficient distinctive shared text
+002,007,email+sms,0,prefilter,,,,0.2153,,,,No eligible shared evidence and insufficient similarity
+002,008,call_transcript+sms,0,corroboration,,0.0,0.0,0.3808,0.0,0.0,0.0838,Insufficient distinctive shared text
+002,009,call_transcript+sms,0,corroboration,,0.0,0.0,0.4484,0.0,0.0,0.0986,Insufficient distinctive shared text
+002,010,sms+sms,0,corroboration,,0.0,0.0,0.561,0.0,0.0,0.1234,Insufficient distinctive shared text
+002,011,sms+sms,0,corroboration,,0.0,0.0,0.3614,0.0,0.0,0.0795,Insufficient distinctive shared text
+002,012,email+sms,0,prefilter,,,,0.3265,,,,No eligible shared evidence and insufficient similarity
+002,013,call_transcript+sms,0,corroboration,,0.0,0.0,0.3762,0.0,0.0,0.0828,Insufficient distinctive shared text
+002,014,sms+sms,0,corroboration,,0.0,0.0,0.4444,0.0,0.0,0.0978,Insufficient distinctive shared text
+002,015,email+sms,0,prefilter,,,,0.2632,,,,No eligible shared evidence and insufficient similarity
+002,016,email+sms,0,corroboration,,0.0,0.0,0.3937,0.0,0.0,0.0866,Insufficient distinctive shared text
+002,017,sms+sms,0,corroboration,,0.0,0.0,0.3784,0.0,0.0,0.0832,Insufficient distinctive shared text
+002,018,call_transcript+sms,0,prefilter,,,,0.2462,,,,No eligible shared evidence and insufficient similarity
+002,019,call_transcript+sms,0,corroboration,,0.0,0.0,0.5866,0.0,0.0,0.1291,Insufficient distinctive shared text
+002,020,email+sms,0,prefilter,,,,0.3047,,,,No eligible shared evidence and insufficient similarity
+002,021,email+sms,0,corroboration,,0.0,0.0,0.4051,0.0,0.0,0.0891,Insufficient distinctive shared text
+002,022,sms+sms,0,prefilter,,,,0.2138,,,,No eligible shared evidence and insufficient similarity
+002,023,sms+sms,0,prefilter,,,,0.14,,,,No eligible shared evidence and insufficient similarity
+003,004,call_transcript+call_transcript,0,prefilter,,,,0.2422,,,,No eligible shared evidence and insufficient similarity
+003,005,call_transcript+email,0,prefilter,,,,0.3145,,,,No eligible shared evidence and insufficient similarity
+003,006,call_transcript+email,0,corroboration,,0.0,0.0,0.4133,0.0,0.0,0.0909,Insufficient distinctive shared text
+003,007,call_transcript+email,0,corroboration,,0.0,0.0,0.3923,0.0,0.0,0.0863,Insufficient distinctive shared text
+003,008,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4195,0.0,0.0,0.0923,Insufficient distinctive shared text
+003,009,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4449,0.0,0.0,0.0979,Insufficient distinctive shared text
+003,010,call_transcript+sms,0,corroboration,,0.0,0.0,0.4546,0.0,0.0,0.1,Insufficient distinctive shared text
+003,011,call_transcript+sms,0,corroboration,,0.0,0.0,0.3971,0.0,0.0,0.0874,Insufficient distinctive shared text
+003,012,call_transcript+email,0,corroboration,,0.0,0.0,0.3531,0.0,0.0,0.0777,Insufficient distinctive shared text
+003,013,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4328,0.0,0.0,0.0952,Insufficient distinctive shared text
+003,014,call_transcript+sms,0,corroboration,,0.0,0.0,0.4197,0.0,0.0,0.0923,Insufficient distinctive shared text
+003,015,call_transcript+email,0,prefilter,,,,0.251,,,,No eligible shared evidence and insufficient similarity
+003,016,call_transcript+email,0,prefilter,,,,0.3142,,,,No eligible shared evidence and insufficient similarity
+003,017,call_transcript+sms,0,corroboration,,0.0,0.0,0.4757,0.0,0.0,0.1047,Insufficient distinctive shared text
+003,018,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.5234,0.0,0.0,0.1151,Insufficient distinctive shared text
+003,019,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4169,0.0,0.0,0.0917,Insufficient distinctive shared text
+003,020,call_transcript+email,0,corroboration,,0.0,0.0,0.478,0.0,0.0,0.1052,Insufficient distinctive shared text
+003,021,call_transcript+email,0,corroboration,,0.0,0.0,0.4598,0.0,0.0,0.1012,Insufficient distinctive shared text
+003,022,call_transcript+sms,0,prefilter,,,,0.2461,,,,No eligible shared evidence and insufficient similarity
+003,023,call_transcript+sms,0,prefilter,,,,0.1803,,,,No eligible shared evidence and insufficient similarity
+004,005,call_transcript+email,1,candidate,campaign_reference:HAZEL-WQ,0.6,0.6826,0.3483,0.9688,0.0,0.5591,"Heuristic priority score 0.5591 (medium) for call_transcript <-> email. Shared canonical indicators: campaign_reference:HAZEL-WQ. Eligible through independent structured evidence. Minimum score 0.1800. Retrieved by shared entity. Semantic similarity=0.3483 (hybrid/sentence-transformers/multilingual-MiniLM cosine=0.3483, context=0.0000). Rarity=0.6826. Confirmed URLhaus matches=0. Normalized contributions exact_entity=0.216000, rarity=0.150172, semantic=0.076626, temporal=0.116256, threat_intel=0.000000. Temporal proximity=0.969. Requires analyst verification before confirmation. Reference HAZEL-WQ appears in 2 of 24 reports (distinctive contextual match)."
+004,006,call_transcript+email,0,prefilter,,,,0.2618,,,,No eligible shared evidence and insufficient similarity
+004,007,call_transcript+email,0,prefilter,,,,0.166,,,,No eligible shared evidence and insufficient similarity
+004,008,call_transcript+call_transcript,0,prefilter,,,,0.2748,,,,No eligible shared evidence and insufficient similarity
+004,009,call_transcript+call_transcript,0,prefilter,,,,0.2529,,,,No eligible shared evidence and insufficient similarity
+004,010,call_transcript+sms,0,prefilter,,,,0.111,,,,No eligible shared evidence and insufficient similarity
+004,011,call_transcript+sms,0,prefilter,,,,0.1343,,,,No eligible shared evidence and insufficient similarity
+004,012,call_transcript+email,0,prefilter,,,,0.2267,,,,No eligible shared evidence and insufficient similarity
+004,013,call_transcript+call_transcript,0,prefilter,,,,0.211,,,,No eligible shared evidence and insufficient similarity
+004,014,call_transcript+sms,0,prefilter,,,,0.2261,,,,No eligible shared evidence and insufficient similarity
+004,015,call_transcript+email,0,prefilter,,,,0.2302,,,,No eligible shared evidence and insufficient similarity
+004,016,call_transcript+email,0,prefilter,,,,0.229,,,,No eligible shared evidence and insufficient similarity
+004,017,call_transcript+sms,0,prefilter,,,,0.3006,,,,No eligible shared evidence and insufficient similarity
+004,018,call_transcript+call_transcript,0,prefilter,,,,0.1823,,,,No eligible shared evidence and insufficient similarity
+004,019,call_transcript+call_transcript,0,prefilter,,,,0.223,,,,No eligible shared evidence and insufficient similarity
+004,020,call_transcript+email,0,prefilter,,,,0.1173,,,,No eligible shared evidence and insufficient similarity
+004,021,call_transcript+email,0,prefilter,,,,0.1248,,,,No eligible shared evidence and insufficient similarity
+004,022,call_transcript+sms,0,prefilter,,,,0.2968,,,,No eligible shared evidence and insufficient similarity
+004,023,call_transcript+sms,0,prefilter,,,,0.2813,,,,No eligible shared evidence and insufficient similarity
+005,006,email+email,0,prefilter,,,,0.204,,,,No eligible shared evidence and insufficient similarity
+005,007,email+email,0,prefilter,,,,0.1535,,,,No eligible shared evidence and insufficient similarity
+005,008,call_transcript+email,0,prefilter,,,,0.3347,,,,No eligible shared evidence and insufficient similarity
+005,009,call_transcript+email,0,prefilter,,,,0.2232,,,,No eligible shared evidence and insufficient similarity
+005,010,email+sms,0,prefilter,,,,0.2702,,,,No eligible shared evidence and insufficient similarity
+005,011,email+sms,0,corroboration,,0.0,0.0,0.4217,0.0,0.0,0.0928,Insufficient distinctive shared text
+005,012,email+email,0,prefilter,,,,0.094,,,,No eligible shared evidence and insufficient similarity
+005,013,call_transcript+email,0,prefilter,,,,0.1836,,,,No eligible shared evidence and insufficient similarity
+005,014,email+sms,0,prefilter,,,,0.2519,,,,No eligible shared evidence and insufficient similarity
+005,015,email+email,0,prefilter,,,,0.1841,,,,No eligible shared evidence and insufficient similarity
+005,016,email+email,0,prefilter,,,,0.224,,,,No eligible shared evidence and insufficient similarity
+005,017,email+sms,0,prefilter,,,,0.3066,,,,No eligible shared evidence and insufficient similarity
+005,018,call_transcript+email,0,prefilter,,,,0.273,,,,No eligible shared evidence and insufficient similarity
+005,019,call_transcript+email,0,corroboration,,0.0,0.0,0.369,0.0,0.0,0.0812,Insufficient distinctive shared text
+005,020,email+email,0,prefilter,,,,0.2449,,,,No eligible shared evidence and insufficient similarity
+005,021,email+email,0,prefilter,,,,0.2772,,,,No eligible shared evidence and insufficient similarity
+005,022,email+sms,0,prefilter,,,,0.1453,,,,No eligible shared evidence and insufficient similarity
+005,023,email+sms,0,prefilter,,,,0.061,,,,No eligible shared evidence and insufficient similarity
+006,007,email+email,0,prefilter,,,,0.2694,,,,No eligible shared evidence and insufficient similarity
+006,008,call_transcript+email,0,prefilter,,,,0.3384,,,,No eligible shared evidence and insufficient similarity
+006,009,call_transcript+email,0,prefilter,,,,0.3179,,,,No eligible shared evidence and insufficient similarity
+006,010,email+sms,0,corroboration,,0.0,0.0,0.4499,0.0,0.0,0.099,Insufficient distinctive shared text
+006,011,email+sms,0,corroboration,,0.0,0.0,0.4473,0.0,0.0,0.0984,Insufficient distinctive shared text
+006,012,email+email,0,prefilter,,,,0.2389,,,,No eligible shared evidence and insufficient similarity
+006,013,call_transcript+email,0,prefilter,,,,0.2903,,,,No eligible shared evidence and insufficient similarity
+006,014,email+sms,0,corroboration,,0.0,0.0,0.3768,0.0,0.0,0.0829,Insufficient distinctive shared text
+006,015,email+email,0,prefilter,,,,0.2902,,,,No eligible shared evidence and insufficient similarity
+006,016,email+email,0,corroboration,,0.0,0.0,0.3978,0.0,0.0,0.0875,Insufficient distinctive shared text
+006,017,email+sms,0,corroboration,,0.0,0.0,0.3796,0.0,0.0,0.0835,Insufficient distinctive shared text
+006,018,call_transcript+email,0,prefilter,,,,0.345,,,,No eligible shared evidence and insufficient similarity
+006,019,call_transcript+email,0,corroboration,,0.0,0.0,0.4657,0.0,0.0,0.1025,Insufficient distinctive shared text
+006,020,email+email,0,prefilter,,,,0.3146,,,,No eligible shared evidence and insufficient similarity
+006,021,email+email,0,prefilter,,,,0.3251,,,,No eligible shared evidence and insufficient similarity
+006,022,email+sms,0,prefilter,,,,0.3149,,,,No eligible shared evidence and insufficient similarity
+006,023,email+sms,0,corroboration,,0.0,0.0,0.3607,0.0,0.0,0.0794,Insufficient distinctive shared text
+007,008,call_transcript+email,0,prefilter,,,,0.0607,,,,No eligible shared evidence and insufficient similarity
+007,009,call_transcript+email,0,prefilter,,,,0.1575,,,,No eligible shared evidence and insufficient similarity
+007,010,email+sms,0,prefilter,,,,0.2102,,,,No eligible shared evidence and insufficient similarity
+007,011,email+sms,0,prefilter,,,,0.0912,,,,No eligible shared evidence and insufficient similarity
+007,012,email+email,0,prefilter,,,,0.0902,,,,No eligible shared evidence and insufficient similarity
+007,013,call_transcript+email,0,prefilter,,,,0.2143,,,,No eligible shared evidence and insufficient similarity
+007,014,email+sms,0,prefilter,,,,0.1368,,,,No eligible shared evidence and insufficient similarity
+007,015,email+email,0,prefilter,,,,0.0814,,,,No eligible shared evidence and insufficient similarity
+007,016,email+email,0,prefilter,,,,0.0702,,,,No eligible shared evidence and insufficient similarity
+007,017,email+sms,0,prefilter,,,,0.1945,,,,No eligible shared evidence and insufficient similarity
+007,018,call_transcript+email,0,corroboration,,0.0,0.0,0.5148,0.0,0.0,0.1133,Insufficient distinctive shared text
+007,019,call_transcript+email,0,prefilter,,,,0.2097,,,,No eligible shared evidence and insufficient similarity
+007,020,email+email,0,prefilter,,,,0.2755,,,,No eligible shared evidence and insufficient similarity
+007,021,email+email,0,prefilter,,,,0.1231,,,,No eligible shared evidence and insufficient similarity
+007,022,email+sms,0,prefilter,,,,0.0569,,,,No eligible shared evidence and insufficient similarity
+007,023,email+sms,0,prefilter,,,,0.0284,,,,No eligible shared evidence and insufficient similarity
+008,009,call_transcript+call_transcript,1,candidate,campaign_reference:BRK-98D6,0.6,0.6826,0.7443,0.9583,0.0,0.6449,"Heuristic priority score 0.6449 (medium) for call_transcript <-> call_transcript. Shared canonical indicators: campaign_reference:BRK-98D6. Eligible through independent structured evidence. Minimum score 0.1800. Retrieved by shared entity. Semantic similarity=0.7443 (hybrid/sentence-transformers/multilingual-MiniLM cosine=0.7443, context=0.0000). Rarity=0.6826. Confirmed URLhaus matches=0. Normalized contributions exact_entity=0.216000, rarity=0.150172, semantic=0.163746, temporal=0.114996, threat_intel=0.000000. Temporal proximity=0.958. Requires analyst verification before confirmation. Reference BRK-98D6 appears in 2 of 24 reports (distinctive contextual match)."
+008,010,call_transcript+sms,0,corroboration,,0.0,0.0,0.4642,0.0,0.0,0.1021,Insufficient distinctive shared text
+008,011,call_transcript+sms,0,corroboration,,0.0,0.0,0.4047,0.0,0.0,0.089,Insufficient distinctive shared text
+008,012,call_transcript+email,0,corroboration,,0.0,0.0,0.4144,0.0,0.0,0.0912,Insufficient distinctive shared text
+008,013,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4993,0.0,0.0,0.1098,Insufficient distinctive shared text
+008,014,call_transcript+sms,0,corroboration,,0.0,0.0,0.4113,0.0,0.0,0.0905,Insufficient distinctive shared text
+008,015,call_transcript+email,0,prefilter,,,,0.2265,,,,No eligible shared evidence and insufficient similarity
+008,016,call_transcript+email,0,corroboration,,0.0,0.0,0.4019,0.0,0.0,0.0884,Insufficient distinctive shared text
+008,017,call_transcript+sms,0,corroboration,,0.0,0.0,0.3818,0.0,0.0,0.084,Insufficient distinctive shared text
+008,018,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.3583,0.0,0.0,0.0788,Insufficient distinctive shared text
+008,019,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.5131,0.0,0.0,0.1129,Insufficient distinctive shared text
+008,020,call_transcript+email,0,prefilter,,,,0.2957,,,,No eligible shared evidence and insufficient similarity
+008,021,call_transcript+email,0,corroboration,,0.0,0.0,0.4462,0.0,0.0,0.0982,Insufficient distinctive shared text
+008,022,call_transcript+sms,0,prefilter,,,,0.2864,,,,No eligible shared evidence and insufficient similarity
+008,023,call_transcript+sms,0,prefilter,,,,0.1638,,,,No eligible shared evidence and insufficient similarity
+009,010,call_transcript+sms,0,corroboration,,0.0,0.0,0.3949,0.0,0.0,0.0869,Insufficient distinctive shared text
+009,011,call_transcript+sms,0,corroboration,,0.0,0.0,0.4201,0.0,0.0,0.0924,Insufficient distinctive shared text
+009,012,call_transcript+email,0,corroboration,,0.0,0.0,0.3957,0.0,0.0,0.0871,Insufficient distinctive shared text
+009,013,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4331,0.0,0.0,0.0953,Insufficient distinctive shared text
+009,014,call_transcript+sms,0,corroboration,,0.0,0.0,0.4011,0.0,0.0,0.0882,Insufficient distinctive shared text
+009,015,call_transcript+email,0,prefilter,,,,0.3069,,,,No eligible shared evidence and insufficient similarity
+009,016,call_transcript+email,0,prefilter,,,,0.31,,,,No eligible shared evidence and insufficient similarity
+009,017,call_transcript+sms,0,corroboration,,0.0,0.0,0.4033,0.0,0.0,0.0887,Insufficient distinctive shared text
+009,018,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4269,0.0,0.0,0.0939,Insufficient distinctive shared text
+009,019,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.5177,0.0,0.0,0.1139,Insufficient distinctive shared text
+009,020,call_transcript+email,0,corroboration,,0.0,0.0,0.3812,0.0,0.0,0.0839,Insufficient distinctive shared text
+009,021,call_transcript+email,0,corroboration,,0.0,0.0,0.388,0.0,0.0,0.0854,Insufficient distinctive shared text
+009,022,call_transcript+sms,0,prefilter,,,,0.3131,,,,No eligible shared evidence and insufficient similarity
+009,023,call_transcript+sms,0,prefilter,,,,0.2351,,,,No eligible shared evidence and insufficient similarity
+010,011,sms+sms,1,candidate,campaign_reference:NP63DZ9,0.6,0.6826,0.6222,0.9479,0.0,0.6168,"Heuristic priority score 0.6168 (medium) for sms <-> sms. Shared canonical indicators: campaign_reference:NP63DZ9. Eligible through independent structured evidence. Minimum score 0.1800. Retrieved by shared entity. Semantic similarity=0.6222 (hybrid/sentence-transformers/multilingual-MiniLM cosine=0.6222, context=0.0000). Rarity=0.6826. Confirmed URLhaus matches=0. Normalized contributions exact_entity=0.216000, rarity=0.150172, semantic=0.136884, temporal=0.113748, threat_intel=0.000000. Temporal proximity=0.948. Requires analyst verification before confirmation. Reference NP63DZ9 appears in 2 of 24 reports (distinctive contextual match)."
+010,012,email+sms,0,prefilter,,,,0.3464,,,,No eligible shared evidence and insufficient similarity
+010,013,call_transcript+sms,0,corroboration,,0.0,0.0,0.3885,0.0,0.0,0.0855,Insufficient distinctive shared text
+010,014,sms+sms,0,corroboration,,0.0,0.0,0.385,0.0,0.0,0.0847,Insufficient distinctive shared text
+010,015,email+sms,0,prefilter,,,,0.1523,,,,No eligible shared evidence and insufficient similarity
+010,016,email+sms,0,corroboration,,0.0,0.0,0.4973,0.0,0.0,0.1094,Insufficient distinctive shared text
+010,017,sms+sms,0,corroboration,,0.0,0.0,0.4224,0.0,0.0,0.0929,Insufficient distinctive shared text
+010,018,call_transcript+sms,0,prefilter,,,,0.2802,,,,No eligible shared evidence and insufficient similarity
+010,019,call_transcript+sms,0,corroboration,,0.0,0.0,0.5011,0.0,0.0,0.1102,Insufficient distinctive shared text
+010,020,email+sms,0,prefilter,,,,0.3202,,,,No eligible shared evidence and insufficient similarity
+010,021,email+sms,0,prefilter,,,,0.325,,,,No eligible shared evidence and insufficient similarity
+010,022,sms+sms,0,prefilter,,,,0.2243,,,,No eligible shared evidence and insufficient similarity
+010,023,sms+sms,0,prefilter,,,,0.1888,,,,No eligible shared evidence and insufficient similarity
+011,012,email+sms,0,prefilter,,,,0.2352,,,,No eligible shared evidence and insufficient similarity
+011,013,call_transcript+sms,0,prefilter,,,,0.2556,,,,No eligible shared evidence and insufficient similarity
+011,014,sms+sms,0,corroboration,,0.0,0.0,0.3687,0.0,0.0,0.0811,Insufficient distinctive shared text
+011,015,email+sms,0,prefilter,,,,0.2443,,,,No eligible shared evidence and insufficient similarity
+011,016,email+sms,0,corroboration,,0.0,0.0,0.3672,0.0,0.0,0.0808,Insufficient distinctive shared text
+011,017,sms+sms,0,corroboration,,0.0,0.0,0.488,0.0,0.0,0.1074,Insufficient distinctive shared text
+011,018,call_transcript+sms,0,prefilter,,,,0.3079,,,,No eligible shared evidence and insufficient similarity
+011,019,call_transcript+sms,0,corroboration,,0.0,0.0,0.5897,0.0,0.0,0.1297,Insufficient distinctive shared text
+011,020,email+sms,0,corroboration,,0.0,0.0,0.4067,0.0,0.0,0.0895,Insufficient distinctive shared text
+011,021,email+sms,0,corroboration,,0.0,0.0,0.4399,0.0,0.0,0.0968,Insufficient distinctive shared text
+011,022,sms+sms,0,prefilter,,,,0.1816,,,,No eligible shared evidence and insufficient similarity
+011,023,sms+sms,0,prefilter,,,,0.1438,,,,No eligible shared evidence and insufficient similarity
+012,013,call_transcript+email,0,corroboration,,0.0,0.0,0.8393,0.9896,0.0,0.3034,Insufficient distinctive shared text
+012,014,email+sms,0,corroboration,,0.0,0.0,0.4775,0.0,0.0,0.1051,Insufficient distinctive shared text
+012,015,email+email,0,prefilter,,,,0.1667,,,,No eligible shared evidence and insufficient similarity
+012,016,email+email,0,corroboration,,0.0,0.0,0.4224,0.0,0.0,0.0929,Insufficient distinctive shared text
+012,017,email+sms,0,corroboration,,0.0,0.0,0.542,0.0,0.0,0.1192,Insufficient distinctive shared text
+012,018,call_transcript+email,0,prefilter,,,,0.2649,,,,No eligible shared evidence and insufficient similarity
+012,019,call_transcript+email,0,prefilter,,,,0.2934,,,,No eligible shared evidence and insufficient similarity
+012,020,email+email,0,corroboration,,0.0,0.0,0.3692,0.0,0.0,0.0812,Insufficient distinctive shared text
+012,021,email+email,0,corroboration,,0.0,0.0,0.3816,0.0,0.0,0.084,Insufficient distinctive shared text
+012,022,email+sms,0,prefilter,,,,0.2044,,,,No eligible shared evidence and insufficient similarity
+012,023,email+sms,0,prefilter,,,,0.005,,,,No eligible shared evidence and insufficient similarity
+013,014,call_transcript+sms,0,corroboration,,0.0,0.0,0.4379,0.0,0.0,0.0963,Insufficient distinctive shared text
+013,015,call_transcript+email,0,prefilter,,,,0.1345,,,,No eligible shared evidence and insufficient similarity
+013,016,call_transcript+email,0,corroboration,,0.0,0.0,0.3753,0.0,0.0,0.0826,Insufficient distinctive shared text
+013,017,call_transcript+sms,0,corroboration,,0.0,0.0,0.5085,0.0,0.0,0.1119,Insufficient distinctive shared text
+013,018,call_transcript+call_transcript,0,prefilter,,,,0.3242,,,,No eligible shared evidence and insufficient similarity
+013,019,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.4055,0.0,0.0,0.0892,Insufficient distinctive shared text
+013,020,call_transcript+email,0,corroboration,,0.0,0.0,0.4882,0.0,0.0,0.1074,Insufficient distinctive shared text
+013,021,call_transcript+email,0,corroboration,,0.0,0.0,0.4708,0.0,0.0,0.1036,Insufficient distinctive shared text
+013,022,call_transcript+sms,0,prefilter,,,,0.1311,,,,No eligible shared evidence and insufficient similarity
+013,023,call_transcript+sms,0,prefilter,,,,0.0,,,,No eligible shared evidence and insufficient similarity
+014,015,email+sms,0,corroboration,,0.0,0.0,0.5279,1.0,0.0,0.2361,Insufficient distinctive shared text
+014,016,email+sms,0,corroboration,,0.0,0.0,0.4005,0.0,0.0,0.0881,Insufficient distinctive shared text
+014,017,sms+sms,0,corroboration,,0.0,0.0,0.4792,0.0,0.0,0.1054,Insufficient distinctive shared text
+014,018,call_transcript+sms,0,corroboration,,0.0,0.0,0.3541,0.0,0.0,0.0779,Insufficient distinctive shared text
+014,019,call_transcript+sms,0,corroboration,,0.0,0.0,0.4719,0.0,0.0,0.1038,Insufficient distinctive shared text
+014,020,email+sms,0,prefilter,,,,0.216,,,,No eligible shared evidence and insufficient similarity
+014,021,email+sms,0,corroboration,,0.0,0.0,0.3529,0.0,0.0,0.0776,Insufficient distinctive shared text
+014,022,sms+sms,0,prefilter,,,,0.2688,,,,No eligible shared evidence and insufficient similarity
+014,023,sms+sms,0,prefilter,,,,0.1666,,,,No eligible shared evidence and insufficient similarity
+015,016,email+email,0,prefilter,,,,0.1541,,,,No eligible shared evidence and insufficient similarity
+015,017,email+sms,0,prefilter,,,,0.1834,,,,No eligible shared evidence and insufficient similarity
+015,018,call_transcript+email,0,prefilter,,,,0.2831,,,,No eligible shared evidence and insufficient similarity
+015,019,call_transcript+email,0,prefilter,,,,0.3251,,,,No eligible shared evidence and insufficient similarity
+015,020,email+email,0,prefilter,,,,0.1119,,,,No eligible shared evidence and insufficient similarity
+015,021,email+email,0,prefilter,,,,0.1937,,,,No eligible shared evidence and insufficient similarity
+015,022,email+sms,0,prefilter,,,,0.2387,,,,No eligible shared evidence and insufficient similarity
+015,023,email+sms,0,prefilter,,,,0.1693,,,,No eligible shared evidence and insufficient similarity
+016,017,email+sms,0,corroboration,,0.0,0.0,0.5659,0.9896,0.0,0.2433,Insufficient distinctive shared text
+016,018,call_transcript+email,0,prefilter,,,,0.191,,,,No eligible shared evidence and insufficient similarity
+016,019,call_transcript+email,0,corroboration,,0.0,0.0,0.392,0.0,0.0,0.0862,Insufficient distinctive shared text
+016,020,email+email,0,prefilter,,,,0.2457,,,,No eligible shared evidence and insufficient similarity
+016,021,email+email,0,corroboration,,0.0,0.0,0.3592,0.0,0.0,0.079,Insufficient distinctive shared text
+016,022,email+sms,0,prefilter,,,,0.2251,,,,No eligible shared evidence and insufficient similarity
+016,023,email+sms,0,prefilter,,,,0.1177,,,,No eligible shared evidence and insufficient similarity
+017,018,call_transcript+sms,0,prefilter,,,,0.3237,,,,No eligible shared evidence and insufficient similarity
+017,019,call_transcript+sms,0,corroboration,,0.0,0.0,0.3953,0.0,0.0,0.087,Insufficient distinctive shared text
+017,020,email+sms,0,corroboration,,0.0,0.0,0.4444,0.0,0.0,0.0978,Insufficient distinctive shared text
+017,021,email+sms,0,corroboration,,0.0,0.0,0.5452,0.0,0.0,0.1199,Insufficient distinctive shared text
+017,022,sms+sms,0,prefilter,,,,0.2585,,,,No eligible shared evidence and insufficient similarity
+017,023,sms+sms,0,prefilter,,,,0.1455,,,,No eligible shared evidence and insufficient similarity
+018,019,call_transcript+call_transcript,0,corroboration,,0.0,0.0,0.5653,0.9688,0.0,0.2406,Insufficient distinctive shared text
+018,020,call_transcript+email,0,prefilter,,,,0.3253,,,,No eligible shared evidence and insufficient similarity
+018,021,call_transcript+email,0,prefilter,,,,0.259,,,,No eligible shared evidence and insufficient similarity
+018,022,call_transcript+sms,0,prefilter,,,,0.1203,,,,No eligible shared evidence and insufficient similarity
+018,023,call_transcript+sms,0,prefilter,,,,0.0124,,,,No eligible shared evidence and insufficient similarity
+019,020,call_transcript+email,0,corroboration,,0.0,0.0,0.3995,0.0,0.0,0.0879,Insufficient distinctive shared text
+019,021,call_transcript+email,0,corroboration,,0.0,0.0,0.4559,0.0,0.0,0.1003,Insufficient distinctive shared text
+019,022,call_transcript+sms,0,prefilter,,,,0.2262,,,,No eligible shared evidence and insufficient similarity
+019,023,call_transcript+sms,0,prefilter,,,,0.1535,,,,No eligible shared evidence and insufficient similarity
+020,021,email+email,0,corroboration,,0.0,0.0,0.6626,0.9792,0.0,0.2633,Insufficient distinctive shared text
+020,022,email+sms,0,prefilter,,,,0.185,,,,No eligible shared evidence and insufficient similarity
+020,023,email+sms,0,prefilter,,,,0.1165,,,,No eligible shared evidence and insufficient similarity
+021,022,email+sms,0,prefilter,,,,0.161,,,,No eligible shared evidence and insufficient similarity
+021,023,email+sms,0,prefilter,,,,0.1275,,,,No eligible shared evidence and insufficient similarity
+022,023,sms+sms,0,corroboration,,0.0,0.0,0.6971,0.9792,0.0,0.2709,Insufficient distinctive shared text

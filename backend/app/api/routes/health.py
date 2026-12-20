@@ -42,8 +42,9 @@ def health_check(db: Session = Depends(get_db)):
     bundle = load_classifier_bundle()
     ti_configured = bool(settings.urlhaus_api_key.strip())
 
-    SEMANTIC_ENGINE._try_load_sentence_transformer()
-    sem_status = "available"
+    from ...services import entity_extractor
+    lazy = not SEMANTIC_ENGINE._st_checked and settings.semantic_provider != "tfidf"
+    sem_status = "degraded" if SEMANTIC_ENGINE.fallback_reason else "available"
 
     failed_jobs = db.query(ProcessingJob).filter(ProcessingJob.status == "failed").count() if db_status == "available" else 0
     jobs_status = "degraded" if failed_jobs > 0 else "available"
@@ -64,7 +65,14 @@ def health_check(db: Session = Depends(get_db)):
                 "status": "available" if bundle is not None else "unavailable",
                 "detail": bundle["version_tag"] if bundle else "No trained artifact loaded",
             },
-            "semantic_model": {"status": sem_status, "detail": SEMANTIC_ENGINE.model_version},
+            "semantic_model": {
+                "status": sem_status, "detail": "pending first use" if lazy else SEMANTIC_ENGINE.model_version,
+                "configured": settings.semantic_provider, "active": None if lazy else SEMANTIC_ENGINE.provider,
+                "fallback": SEMANTIC_ENGINE.fallback_reason,
+            },
+            "english_ner": {"status": "available" if entity_extractor._SPACY_NLP is not None else
+                            "unavailable" if entity_extractor._SPACY_CHECKED else "pending",
+                            "detail": "English spaCy NER"},
             "threat_intelligence": {
                 "status": "available" if ti_configured else "not_configured",
                 "detail": "URLhaus API key present" if ti_configured else "URLHAUS_API_KEY not set",

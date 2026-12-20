@@ -50,9 +50,10 @@ async def lifespan(_app: FastAPI):
     init_db()
     db = SessionLocal()
     try:
-        seed_default_users(db)
+        if settings.environment.lower() in {"development", "test"} and settings.seed_development_users:
+            seed_default_users(db)
         seed_default_detection_rules(db)
-        res = bootstrap_initial_workspace(db)
+        res = bootstrap_initial_workspace(db) if settings.bootstrap_workspace else {"bootstrapped": False}
         from .models import CampaignCandidate, Relationship
         if db.query(CampaignCandidate).count() == 0 and db.query(Relationship).count() > 0:
             analyze_campaign_dna(db, actor="startup")

@@ -1,0 +1,19 @@
+{
+  "provider": "sentence_transformer",
+  "version": "sentence-transformers/multilingual-MiniLM",
+  "load_seconds": 9.07517930000904,
+  "spacy": "3.8.0",
+  "ner_load_seconds": 6.859372900013113,
+  "ner_types": [
+    "date",
+    "location",
+    "person"
+  ],
+  "english_hindi": 0.9143437147140503,
+  "english_hinglish": 0.5672467350959778,
+  "english_control": 0.0,
+  "dimension": 384,
+  "torch": "2.16.0+cpu",
+  "device": "cpu",
+  "cache_reuse": true
+}

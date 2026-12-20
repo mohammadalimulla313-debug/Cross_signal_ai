@@ -11,7 +11,7 @@ from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 _GROUPS = """
 pay pays paid paying payment payments remit transfer deposit send भेजो भेजें भेजना भुगतान जमा भरें देना दो bhejo bhejein bhejen jama jamaa jamao bharo चुकाएं चुकाना चुकाओ भेजिए भेजे bhejna bhejiye bheje bhugtan bhugtaan chukao
 fee fees charge charges surcharge cost advance security शुल्क फीस मूल्य रकम kharcha shulk चार्ज
-verify verification verified validate validation check checking जांच जाँच सत्यापन पुष्टि jaanch janch satyapan सत्यापित वेरीफाई pushti
+verify verification verified validate validation authenticate check checking जांच जाँच सत्यापन पुष्टि jaanch janch satyapan सत्यापित वेरीफाई pushti
 identity पहचान पहचानपत्र kyc id pehchan
 share sharing provide reveal disclose बताओ बताएं बताइए साझा दिखाओ batao batayein शेयर dikhana dikhao
 install installation download डाउनलोड लगाओ installing installed इंस्टॉल इन्स्टाल
@@ -19,14 +19,14 @@ approve approval accept authorise authorize अनुमति मंजूर �
 refund reversal reverse reimbursement return वापसी वापस रिफंड vaapas wapas refundable लौटाना लौटाएंगे रिफण्ड vapsi wapsi
 unlock unblock reactivate restore release activate activation चालू खोलें खोलो
 block blocked suspended freeze रोक बंद रद्द band
-profit returns लाभ कमाई मुनाफा munafa
+profit returns yield earnings gains लाभ कमाई मुनाफा munafa kamai
 guarantee guaranteed fixed assured पक्का निश्चित pakka
 loan loans credit ऋण कर्ज लोन karz कर्ज़ karja
 insurance बीमा bima beema बिमा
 grant subsidy rebate allowance stipend benefit अनुदान सब्सिडी सहायता
 job jobs hiring hire recruitment placement work employment नौकरी काम भर्ती naukri kaam nokri
-training internship trainee प्रशिक्षण
-uniform clothing outfit garments कपड़े वर्दी vardi
+training internship trainee apprenticeship प्रशिक्षण ट्रेनिंग
+uniform clothing outfit garments कपड़े वर्दी vardi vardee
 licence license permit pass badge पास
 vehicle car गाड़ी वाहन gaadi gadi
 property land plot जमीन भूमि zameen
@@ -107,6 +107,14 @@ pension retirement pensioner पेंशन
 worker agent recruiter caller executive representative बोलनेवाला
 receipt screenshot proof रसीद स्क्रीनशॉट saboot
 wallet बटुआ वॉलेट
+withdraw withdrawal withdrawals cashout निकासी निकालना निकालें nikaalo nikalo
+cancel cancellation revoke रद्दीकरण निरस्त
+control permission permissions नियंत्रण अनुमति
+inspection inspect जांचकर्ता निरीक्षण
+visa वीजा वीज़ा
+subscription renewal renew सदस्यता नवीनीकरण
+recharge prepaid रिचार्ज
+commission brokerage कमीशन
 """.strip()
 ALIASES = {word: line.split()[0] for line in _GROUPS.splitlines() for word in line.split()}
 ACTIONS = set("pay fee verify share install approve refund unlock block invest guarantee fine arrest scan".split())
@@ -125,7 +133,7 @@ consignment shipment status placed arrives arriving login sign suspicious attemp
 कृपया आपका आपकी आपके का की के में को पर है हैं लिए यह से एक और गया गई करें कर भी नहीं
 hai hain ko ki ke ka se mein me par pe liye bhi aur ek kar karo karne hoga karna padega karein
 aap apna apne aapka mera meri chahiye tha thi gaya diya bola kaha nahi""".split()) | ACTIONS
-_SAFETY = re.compile(r"\b(?:never|avoid|not|don't|nahi|beware|otp)\b|मत\s|नहीं|सावधान|ओटीपी", re.I)
+_SAFETY = re.compile(r"\b(?:never|avoid|not|don['’]t|nahi|beware|otp|pin|passcode|one.time password)\b|मत\s|नहीं|सावधान|ओटीपी", re.I)
 
 # A common action alone is not distinctive. These object/action combinations
 # describe the same instruction even when one witness describes its purpose.
@@ -136,7 +144,16 @@ _INTENTS = {
     "arrest threat": ({"arrest"}, {"pay", "fine"}),
     "investment pitch": ({"profit"}, {"invest", "guarantee"}),
     "payment receipt": ({"receipt"}, {"pay", "share"}),
+    "withdrawal fee": ({"withdraw"}, {"pay", "fee", "unlock"}),
+    "remote access": ({"remote", "control"}, {"install", "approve", "share"}),
 }
+
+# Different steps of the same request require distinctive common subject matter.
+_STEPS = (
+    ({"fee", "pay"}, {"share", "verify"}, "payment and proof"),
+    ({"install", "scan"}, {"approve", "share"}, "software and authorization"),
+    ({"invest", "guarantee"}, {"unlock", "pay"}, "investment and release"),
+)
 
 
 @dataclass(frozen=True)
@@ -187,6 +204,12 @@ def compare(a, b):
             coverage = len(left & right) / min(len(left), len(right))
             if coverage >= 2/3:
                 return True, f"Shared instruction ({intent}) and context " + ", ".join(sorted(extra)), coverage, True
+    if len(anchors) >= 3 and (a.intents or b.intents):
+        for first, second, description in _STEPS:
+            if ((a.tokens & first and b.tokens & second) or (b.tokens & first and a.tokens & second)):
+                coverage = len(anchors) / math.sqrt(len(a.anchors) * len(b.anchors))
+                if coverage >= 2/3:
+                    return True, f"Complementary {description} with shared terms " + ", ".join(sorted(anchors)), coverage, True
     if not actions or len(anchors) < 2:
         return True, "", 0.0, False
     # Binary cosine in the content subspace. One topical word cannot supply two votes.

@@ -7,6 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,8 +29,10 @@ class Settings(BaseSettings):
     semantic_provider: str = "tfidf"
     semantic_model_path: str = ""
     spacy_model_path: str = ""
-    semantic_batch_size: int = 32
-    semantic_cache_size: int = 512
+    semantic_batch_size: int = Field(32, ge=1, le=256)
+    semantic_cache_size: int = Field(512, ge=0, le=8192)
+    bootstrap_workspace: bool = False
+    seed_development_users: bool = True
 
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'crosssignal.db').as_posix()}"
     upload_dir: str = str(BACKEND_DIR / "uploads")
@@ -45,11 +48,11 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "http://localhost:8000,http://127.0.0.1:8000"
     )
-    max_upload_bytes: int = 5 * 1024 * 1024  # 5 MB
+    max_upload_bytes: int = Field(5 * 1024 * 1024, gt=0)
 
     # Authentication & RBAC
-    secret_key: str = secrets.token_urlsafe(32)
-    access_token_expire_minutes: int = 120
+    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    access_token_expire_minutes: int = Field(120, gt=0)
     require_auth: bool = True
     api_auth_token: str = ""
 
@@ -65,6 +68,21 @@ class Settings(BaseSettings):
     medium_priority_threshold: float = 0.42
     low_priority_threshold: float = 0.22
     temporal_window_hours: int = 72
+
+    @model_validator(mode="after")
+    def validate_environment(self):
+        if not self.secret_key.strip():
+            raise ValueError("A signing secret cannot be empty")
+        if "*" in self.cors_origins_list:
+            raise ValueError("Use explicit CORS origins with credentials")
+        if self.semantic_provider not in ("tfidf", "sentence_transformer", "hybrid"):
+            raise ValueError("Unsupported semantic provider")
+        if self.environment.lower() not in {"development", "test", "demo"}:
+            if not self.require_auth or "secret_key" not in self.model_fields_set or len(self.secret_key) < 32:
+                raise ValueError("Production requires authentication and an explicit stable signing secret")
+            if self.bootstrap_workspace:
+                raise ValueError("Dataset bootstrap is restricted to development")
+        return self
 
     @property
     def cors_origins_list(self) -> List[str]:

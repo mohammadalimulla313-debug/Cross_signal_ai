@@ -1,0 +1,58 @@
+"""Fictional narratives in email, SMS, call order. No model labels or links."""
+SCENES = [
+    ("Branch file suspended. Verify KYC at https://vault-cedar.example/review",
+     "खाता बंद होने से पहले पहचान अपडेट करें https://vault-cedar.example/review",
+     "Caller: Open vault-cedar.example/review to unblock your card."),
+    ("A failed transfer qualifies for a refund. Pay one rupee to moonjar@fiction to register.",
+     "Refund ke liye moonjar@fiction par bhejo",
+     "Caller: भुगतान moonjar@fiction पर करें फिर पैसे वापस मिलेंगे।"),
+    ("We offer a paid trainee post. Send your deposit receipt to hiring@fircone.example.",
+     "Job letter pending. Reply to hiring@fircone.example about kit charges.",
+     "Recruiter: Uniform fees jama karo, hiring@fircone.example ko screenshot bhejo."),
+    ("Lucky wheel winner! Quote booking reference GN-79PV to release the prize.",
+     "इनाम के लिए संदर्भ GN-79PV बताएं।",
+     "Caller: Your lottery ticket number GN-79PV needs a tax payment."),
+    ("A support agent needs remote access. Ring +1 202 555 0148 for setup.",
+     "Screen share ke liye +1 202 555 0148 par call karo.",
+     "Caller: Your computer is infected. Call our technician at +1 202 555 0148."),
+    ("Warehouse invoice unpaid. Schedule a second delivery on parcelreed.example/slot.",
+     "Shipment stopped. Pay duty now https://parcelreed.example/slot",
+     "Caller: डिलीवरी शुल्क जमा करें। साइट parcelreed.example/slot खोलें।"),
+    ("Double your investment in a week. Contact team@giltwave.example for access.",
+     "Fixed profit offer, email team@giltwave.example today.",
+     "Broker: Withdrawal tax pehle jama karo. Proof team@giltwave.example ko bhejo."),
+    ("A court hearing will be cancelled if you settle docket BR-62KF today.",
+     "शिकायत संख्या BR-62KF के लिए जुर्माना भरें।",
+     "Caller: Avoid arrest. Mention BR-62KF when transferring the fine."),
+    ("Your loan payout is blocked. Transfer insurance premium to acornleaf@fiction.",
+     "Loan pass ho gaya. UPI acornleaf@fiction par fee jama karo.",
+     "Agent: ऋण के लिए बीमा शुल्क acornleaf@fiction पर भेजें।"),
+    ("A student scholarship is waiting. Confirm documents at https://studyfern.example/enrol",
+     "Grant expires soon. Upload identity papers to studyfern.example/enrol",
+     "Caller: Use studyfern.example/enrol and approve our verification charge."),
+    ("Your meter will be disconnected tonight. Call +1 303 555 0169 for urgent credit.",
+     "बिजली बिल का भुगतान बाकी है। +1 303 555 0169 पर संपर्क करें।",
+     "Caller: Recharge bill abhi pay karo. Helpline +1 303 555 0169."),
+    ("An apartment viewing requires a deposit. Contact keys@loftpine.example.",
+     "Send ID to keys@loftpine.example before visiting the flat.",
+     "Owner: Flat reserve karne ke liye rent bhejo. Receipt keys@loftpine.example ko bhej do."),
+]
+NOTICES = [
+    ("Your monthly bank statement is ready in the official app.",
+     "Your KYC review is complete. No action required.",
+     "Bank employee: We never ask for a PIN over the phone."),
+    ("The bookshop dispatched your order yesterday.",
+     "आपका पार्सल पहुंच गया है।",
+     "Courier: I left the box at reception as requested."),
+    ("The recruitment panel moved interviews to Monday. No fees apply.",
+     "Salary credited. Review your payslip in the office portal.",
+     "Colleague: Kal training ke liye notebook le aana."),
+    ("Scholarship recipients can collect letters from the university office.",
+     "आपका बिजली बिल जमा हो गया है।",
+     "Library: Your requested book is available for pickup."),
+]
+
+
+def reports():
+    for trio in SCENES + NOTICES:
+        yield from zip(("email", "sms", "call_transcript"), trio, strict=True)

@@ -40,6 +40,7 @@ def expand_node(node_id: str, db: Session = Depends(get_db)):
 @router.get("/{cluster_id}")
 def get_cluster_graph(
     cluster_id: int,
+    limit_reports: Optional[int] = Query(default=None, ge=1, le=200),
     node_types: Optional[str] = Query(default=None),
     relationship_status: Optional[str] = Query(default="all"),
     min_score: float = Query(default=0.0, ge=0.0, le=1.0),
@@ -49,6 +50,7 @@ def get_cluster_graph(
     return build_evidence_graph(
         db,
         cluster_id=cluster_id,
+        limit_reports=limit_reports,
         node_types=types_list,
         relationship_status=relationship_status,
         min_score=min_score,

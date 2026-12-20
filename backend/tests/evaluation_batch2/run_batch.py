@@ -24,6 +24,10 @@ def paired(name):
 
 @pytest.mark.parametrize("name", ["original","corroboration","semantic","references","existing","independent"])
 def test_batch(test_client, name):
+    predict(test_client, operational_rows(name), OUTPUT/name, infer_groups=True)
+
+
+def operational_rows(name):
     if name in ("independent","existing"):
         source = ROOT if name=="independent" else ROOT.parent / "evaluation_3b3"
         with (source / "reports.csv").open(encoding="utf8", newline="") as stream:
@@ -37,14 +41,12 @@ def test_batch(test_client, name):
                     days=i*(90 if name=="original" else 30), hours=j*p.hours)
                 rows.append(dict(report_id=f"{2*i+j:03}", report_timestamp=time.isoformat(),
                                  channel=p.channels[j], original_content=text))
-    predict(test_client, rows, OUTPUT/name, infer_groups=True)
+    return rows
 
 @pytest.mark.skipif(not BATCH3, reason="Additional Batch 3 operational service check")
-def test_builtin(test_client):
+def test_builtin(test_client, investigator_token):
     client, _ = test_client
-    token = client.post("/api/auth/login", json={"email": "investigator@crosssignal.ai",
-                                                "password": "Investigator@123"}).json()["access_token"]
-    response = client.post("/api/evaluation/run", headers={"Authorization": "Bearer " + token})
+    response = client.post("/api/evaluation/run", headers={"Authorization": "Bearer " + investigator_token})
     assert response.status_code == 200
     report = response.json()
     assert report["relationship_ablation"][-1]["threshold"] is None

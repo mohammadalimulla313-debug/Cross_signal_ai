@@ -68,8 +68,8 @@ def get_dashboard_overview(
     extracted_phones = sum(1 for e in ent_rows if e.entity_type == "phone")
     extracted_emails = sum(1 for e in ent_rows if e.entity_type == "email")
 
-    rel_q = db.query(Relationship)
-    if rep_ids and (channel or scam_category or dataset_classification):
+    rel_q = db.query(Relationship).filter(Relationship.status != "suppressed")
+    if channel or scam_category or dataset_classification or date_from or date_to:
         rel_q = rel_q.filter(Relationship.report_a_id.in_(rep_ids), Relationship.report_b_id.in_(rep_ids))
     if investigation_status and investigation_status != "all":
         rel_q = rel_q.filter(Relationship.status == investigation_status)
@@ -183,13 +183,13 @@ def get_dashboard_overview(
 
     # Priority queue (top candidate/needs_review relationships)
     priority_queue_rows = (
-        db.query(Relationship)
+        rel_q
         .filter(Relationship.status.in_(["candidate", "needs_review"]))
         .order_by(Relationship.overall_score.desc())
         .limit(6)
         .all()
     )
-    rep_uid_map = {r.id: (r.report_uid, r.channel) for r in db.query(Report.id, Report.report_uid, Report.channel).all()}
+    rep_uid_map = {r.id: (r.report_uid, r.channel) for r in reports}
     priority_queue = [
         {
             "id": rel.id,
@@ -266,7 +266,7 @@ def get_dashboard_overview(
         {
             "key": "cross_channel_links",
             "title": "Cross-Channel Shared Infrastructure Pairs",
-            "count": sum(1 for r in rels if len(set(r.channel_pair.split("<->"))) > 1),
+            "count": sum(1 for r in rels if len({c.strip() for c in r.channel_pair.split("<->")}) > 1),
             "severity": "info",
             "detail": "Links spanning multiple channels (e.g., Email <-> SMS or Call Transcript).",
             "target_section": "correlation",
@@ -307,7 +307,7 @@ def get_dashboard_overview(
             "unique_urls_domains": unique_urls_domains,
             "extracted_phones": extracted_phones,
             "extracted_emails": extracted_emails,
-            "candidate_relationships": len(rels),
+            "candidate_relationships": sum(r.status == "candidate" for r in rels),
             "candidate_clusters": candidate_clusters,
             "confirmed_relationships": confirmed_rels,
             "pending_investigations": pending_rels,

@@ -1,0 +1,39 @@
+{
+  "commit": "277517c91ede1a41ee8a0ebc60bbc2eb6ed8cb29",
+  "config": {
+    "weight_exact_entity": 0.36,
+    "weight_rarity": 0.22,
+    "weight_semantic": 0.22,
+    "weight_temporal": 0.12,
+    "weight_threat_intel": 0.08,
+    "high_priority_threshold": 0.68,
+    "medium_priority_threshold": 0.42,
+    "low_priority_threshold": 0.22,
+    "temporal_window_hours": 72,
+    "min_score": 0.18,
+    "limit_reports": 250,
+    "include_threat_intel": false
+  },
+  "python": "3.11.9",
+  "sklearn": "1.9.1",
+  "semantic": "hybrid/sentence-transformers/multilingual-MiniLM",
+  "extraction": "regex, lexicon and spaCy English NER",
+  "reports": 72,
+  "evaluated": 2556,
+  "selects": {
+    "ingestion": 276,
+    "verification_export": 6,
+    "correlation": 8,
+    "campaign": 7
+  },
+  "ingestion_s": 2.2772245000232942,
+  "extraction_s": 1.0521812999504618,
+  "correlation_s": 1.3634888000087813,
+  "prediction_phase_s": 4.700329299987061,
+  "pytest_peak_working_set_bytes": 1361657856,
+  "provider": "hybrid",
+  "contributions_verified": 17,
+  "campaign_s": 0.033919200010132045,
+  "default_phone_region": "IN",
+  "phone_reports": 10
+}

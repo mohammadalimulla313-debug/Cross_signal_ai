@@ -9,7 +9,8 @@ from typing import Any, Dict, List, Optional, Set
 import networkx as nx
 from sqlalchemy.orm import Session
 
-from ..models import AnalystDecision, Cluster, ClusterReport, Entity, Relationship, RelationshipEvidence, Report, ReportEntity
+from ..core.exceptions import ValidationFailedError
+from ..models import AnalystDecision, CampaignCandidate, Cluster, ClusterReport, Entity, Relationship, RelationshipEvidence, Report, ReportEntity
 
 
 def _report_visual_type(channel: str) -> str:
@@ -52,7 +53,7 @@ def build_evidence_graph(
     node_types: Optional[List[str]] = None,
     relationship_status: Optional[str] = None,
     min_score: float = 0.0,
-    limit_reports: int = 28,
+    limit_reports: Optional[int] = None,
     explicit_report_ids: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """Construct an explainable NetworkX graph of reports, entities, and candidate/confirmed edges."""
@@ -61,10 +62,14 @@ def build_evidence_graph(
     if explicit_report_ids is not None:
         reports = db.query(Report).filter(Report.id.in_(explicit_report_ids)).all() if explicit_report_ids else []
     elif cluster_id is not None:
-        c_links = db.query(ClusterReport).filter(ClusterReport.cluster_id == cluster_id).all()
-        rep_ids = [cl.report_id for cl in c_links]
+        members = (db.query(ClusterReport.report_id).filter(ClusterReport.cluster_id == cluster_id)
+                   .order_by(ClusterReport.report_id))
+        if limit_reports is not None:
+            members = members.limit(limit_reports)
+        rep_ids = [rid for rid, in members]
         reports = db.query(Report).filter(Report.id.in_(rep_ids)).all() if rep_ids else []
     else:
+        limit_reports = 28 if limit_reports is None else limit_reports
         rel_q = db.query(Relationship).filter(Relationship.status != "suppressed").filter(Relationship.overall_score >= min_score)
         if relationship_status and relationship_status != "all":
             rel_q = rel_q.filter(Relationship.status == relationship_status)
@@ -83,7 +88,7 @@ def build_evidence_graph(
                 break
         if len(rep_id_set) < limit_reports:
             extra = (
-                db.query(Report.id)
+                db.query(Report.id).filter(~Report.id.in_(seen))
                 .order_by(Report.id.desc())
                 .limit(limit_reports - len(rep_id_set))
                 .all()
@@ -114,6 +119,13 @@ def build_evidence_graph(
     for cr, cl in cluster_rows:
         if cr.report_id not in rep_cluster:
             rep_cluster[cr.report_id] = {"cluster_id": cl.id, "cluster_uid": cl.cluster_uid, "cluster_name": cl.name}
+
+    campaigns = defaultdict(list)
+    visible = set(rep_ids)
+    for cid, members in db.query(CampaignCandidate.id, CampaignCandidate.report_ids_json).filter(
+            CampaignCandidate.analyst_status != "rejected"):
+        for rid in visible.intersection(json.loads(members)):
+            campaigns[rid].append(cid)
 
     # Count stored relationships per report
     all_rep_rels = (
@@ -147,6 +159,7 @@ def build_evidence_graph(
             "metadata": {
                 "report_id": r.id,
                 "report_uid": r.report_uid,
+                "campaign_ids": campaigns[r.id],
                 "filename": r.filename,
                 "channel": r.channel,
                 "visual_type": vtype,
@@ -172,11 +185,11 @@ def build_evidence_graph(
     )
     entity_report_count: Dict[int, Set[int]] = defaultdict(set)
     for lnk, ent in entity_links:
-        if ent.entity_type in ("url", "domain", "phone", "email", "organisation"):
+        if ent.entity_type in ("url", "domain", "phone", "email", "organisation", "upi", "campaign_reference", "person", "location"):
             entity_report_count[ent.id].add(lnk.report_id)
 
     for lnk, ent in entity_links:
-        if ent.entity_type not in ("url", "domain", "phone", "email", "organisation"):
+        if ent.entity_type not in ("url", "domain", "phone", "email", "organisation", "upi", "campaign_reference", "person", "location"):
             continue
         if not _entity_passes_filter(ent.entity_type, allowed_types):
             continue
@@ -240,13 +253,13 @@ def build_evidence_graph(
 
     rels_to_render = rel_q.all()
     rel_ids_list = [r.id for r in rels_to_render]
-    ev_counts: Dict[int, int] = defaultdict(int)
+    evidence_ids = defaultdict(list)
     latest_dec: Dict[int, str] = {}
     if rel_ids_list:
-        for ev_rel_id, in db.query(RelationshipEvidence.relationship_id).filter(
+        for ev_rel_id, ev_id in db.query(RelationshipEvidence.relationship_id, RelationshipEvidence.id).filter(
             RelationshipEvidence.relationship_id.in_(rel_ids_list)
         ).all():
-            ev_counts[ev_rel_id] += 1
+            evidence_ids[ev_rel_id].append(ev_id)
         for dec in (
             db.query(AnalystDecision)
             .filter(AnalystDecision.relationship_id.in_(rel_ids_list))
@@ -285,7 +298,8 @@ def build_evidence_graph(
                 "priority_tier": rel.priority_tier,
                 "status": rel.status,
                 "channel_pair": rel.channel_pair,
-                "evidence_count": ev_counts.get(rel.id, 0),
+                "evidence_count": len(evidence_ids[rel.id]),
+                "evidence_ids": evidence_ids[rel.id],
                 "analyst_decision": latest_dec.get(rel.id),
                 "created_at": rel.created_at.isoformat() if rel.created_at else None,
                 "explanation": rel.explanation_text,
@@ -311,6 +325,9 @@ def build_evidence_graph(
 
 def expand_graph_neighborhood(db: Session, node_id: str) -> Dict[str, Any]:
     """Retrieve 1-hop related reports and entities for double-click node expansion."""
+    prefix, _, value = node_id.partition("_")
+    if prefix not in ("report", "entity") or not value.isascii() or not value.isdigit() or len(value) > 18:
+        raise ValidationFailedError("Expected report_<id> or entity_<id>")
     report_ids: Set[int] = set()
     if node_id.startswith("report_"):
         rid = int(node_id.removeprefix("report_"))

@@ -206,3 +206,22 @@ def isolate_global_state(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "model_dir", str(models))
     with _isolated_models():
         yield _isolated_models
+
+
+@pytest.fixture
+def investigator_token(test_client):
+    """Log in to the temporary workspace with a per-test credential."""
+    import secrets
+    from backend.app.core.permissions import hash_password
+    from backend.app.models import User
+
+    client, sessions = test_client
+    password = secrets.token_urlsafe(24)
+    with sessions() as db:
+        user = db.query(User).filter_by(role="investigator").one()
+        email = user.email
+        user.password_hash = hash_password(password)
+        db.commit()
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()["access_token"]

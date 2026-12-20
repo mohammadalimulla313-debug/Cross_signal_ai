@@ -1,0 +1,8 @@
+# Runtime classifier pointers, numeric artifacts and any optional model snapshots
+/models/*
+!/models/.gitkeep
+*.safetensors
+*.pt
+*.onnx
+*.sqlite-wal
+*.sqlite-shm

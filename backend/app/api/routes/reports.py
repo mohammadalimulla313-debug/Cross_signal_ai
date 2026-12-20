@@ -6,7 +6,9 @@ import json
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
+from ...config import get_settings
 
 from ...core.logging import logger
 from ...core.permissions import get_current_user, require_roles
@@ -34,8 +36,9 @@ from ...workers.processing_jobs import complete_job, create_job, fail_job
 router = APIRouter(prefix="/reports", tags=["reports"])
 
 
-def _serialize_report_summary(db: Session, r: Report) -> ReportSummaryOut:
-    ent_count = db.query(ReportEntity).filter(ReportEntity.report_id == r.id).count()
+def _serialize_report_summary(db: Session, r: Report, ent_count=None) -> ReportSummaryOut:
+    if ent_count is None:
+        ent_count = db.query(ReportEntity).filter(ReportEntity.report_id == r.id).count()
     return ReportSummaryOut(
         id=r.id,
         report_uid=r.report_uid,
@@ -57,7 +60,7 @@ def _serialize_report_summary(db: Session, r: Report) -> ReportSummaryOut:
     )
 
 
-async def _ingest_file(
+def _ingest_file(
     db: Session, file: UploadFile, job: ProcessingJob, channel: str,
     dataset_classification: str, scam_category: str = "Uncategorized",
 ) -> List[ReportSummaryOut]:
@@ -67,7 +70,7 @@ async def _ingest_file(
     batch = job.job_type == "batch_upload"
     stored_path = None
     try:
-        raw_bytes = await file.read()
+        raw_bytes = file.file.read(get_settings().max_upload_bytes + 1)
         parsed_items = parse_uploaded_payload(filename, raw_bytes, channel)
         validate_dataset_type(dataset_classification)
         for item in parsed_items:
@@ -135,7 +138,7 @@ async def _ingest_file(
 
 
 @router.post("/upload")
-async def upload_single_report(
+def upload_single_report(
     file: UploadFile = File(...),
     channel: str = Form(...),
     dataset_classification: str = Form("synthetic"),
@@ -144,7 +147,7 @@ async def upload_single_report(
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     job = create_job(db, "single_upload", actor=user.email)
-    created = await _ingest_file(db, file, job, channel, dataset_classification, scam_category)
+    created = _ingest_file(db, file, job, channel, dataset_classification, scam_category)
     return {
         "job_uid": job.job_uid,
         "uploaded_count": len(created),
@@ -154,7 +157,7 @@ async def upload_single_report(
 
 
 @router.post("/batch-upload")
-async def batch_upload_reports(
+def batch_upload_reports(
     files: List[UploadFile] = File(...),
     channel: str = Form(...),
     dataset_classification: str = Form("synthetic"),
@@ -167,7 +170,7 @@ async def batch_upload_reports(
 
     for f in files:
         try:
-            created = await _ingest_file(db, f, job, channel, dataset_classification)
+            created = _ingest_file(db, f, job, channel, dataset_classification)
         except Exception as exc:
             errors.append({"filename": f.filename or "unknown", "error": str(exc)})
         else:
@@ -245,11 +248,14 @@ def list_reports(
 
     total = q.count()
     items = q.order_by(Report.id.desc()).offset(offset).limit(limit).all()
+    counts = dict(db.query(ReportEntity.report_id, func.count(ReportEntity.id))
+                  .filter(ReportEntity.report_id.in_([r.id for r in items]))
+                  .group_by(ReportEntity.report_id).all()) if items else {}
     return {
         "total": total,
         "limit": limit,
         "offset": offset,
-        "items": [_serialize_report_summary(db, r).model_dump() for r in items],
+        "items": [_serialize_report_summary(db, r, counts.get(r.id, 0)).model_dump() for r in items],
     }
 
 

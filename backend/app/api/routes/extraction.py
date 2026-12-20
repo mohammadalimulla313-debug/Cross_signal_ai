@@ -60,14 +60,14 @@ def list_entities(
     entities = q.order_by(Entity.frequency.desc()).offset(offset).limit(limit).all()
 
     items = []
+    by_entity = {e.id: [] for e in entities}
+    if by_entity:
+        for eid, rid, channel in (db.query(ReportEntity.entity_id, Report.id, Report.channel)
+                                  .join(Report, ReportEntity.report_id == Report.id)
+                                  .filter(ReportEntity.entity_id.in_(by_entity)).distinct()):
+            by_entity[eid].append((rid, channel))
     for ent in entities:
-        rep_links = (
-            db.query(Report.id, Report.channel)
-            .join(ReportEntity, ReportEntity.report_id == Report.id)
-            .filter(ReportEntity.entity_id == ent.id)
-            .distinct()
-            .all()
-        )
+        rep_links = by_entity[ent.id]
         items.append(
             EntitySummaryOut(
                 id=ent.id,
