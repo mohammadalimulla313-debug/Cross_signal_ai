@@ -11,13 +11,23 @@ export function TimelineView({ onOpenReport }: Props) {
   const [items, setItems] = useState<TimelineItem[]>([]);
   const [entityFilter, setEntityFilter] = useState("");
   const [reportFilter, setReportFilter] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const load = async () => {
-    const res = await api.timeline({
-      entity: entityFilter.trim() || undefined,
-      report_id: reportFilter ? Number(reportFilter) : undefined,
-    });
-    setItems(res.items);
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.timeline({
+        entity: entityFilter.trim() || undefined,
+        report_id: reportFilter ? Number(reportFilter) : undefined,
+      });
+      setItems(res.items);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load the incident timeline.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -53,6 +63,8 @@ export function TimelineView({ onOpenReport }: Props) {
           />
           <input
             className="input"
+            type="number"
+            min="1"
             placeholder="Report ID..."
             value={reportFilter}
             onChange={(e) => setReportFilter(e.target.value)}
@@ -63,8 +75,9 @@ export function TimelineView({ onOpenReport }: Props) {
         </form>
       </div>
 
+      {error && <div className="alert-banner alert-error" role="alert">{error} <button className="btn btn-sm" onClick={() => void load()} disabled={loading}>Retry</button></div>}
       <div className="card">
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {loading ? <div className="muted" role="status" aria-live="polite" style={{ padding: 16 }}>Loading incident timeline…</div> : error ? null : items.length === 0 ? <div className="muted" style={{ padding: 16 }}>No timeline events match these filters.</div> : <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {items.map((ev) => (
             <div
               key={ev.id}
@@ -108,7 +121,7 @@ export function TimelineView({ onOpenReport }: Props) {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
       </div>
     </div>
   );

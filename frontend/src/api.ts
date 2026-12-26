@@ -50,7 +50,13 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
     let msg = `HTTP ${res.status}`;
     try {
       const body = await res.json();
-      msg = body.detail || JSON.stringify(body);
+      if (Array.isArray(body.detail)) {
+        msg = body.detail
+          .map((item: { msg?: string; loc?: unknown[] }) => item.msg || JSON.stringify(item))
+          .join("; ");
+      } else {
+        msg = body.detail || JSON.stringify(body);
+      }
     } catch {
       msg = (await res.text()) || msg;
     }
@@ -87,6 +93,16 @@ export const api = {
     req<{ access_token: string; token_type: string; user: UserAccount }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    }),
+  signup: (payload: {
+    full_name: string;
+    email: string;
+    password: string;
+    confirm_password?: string;
+  }) =>
+    req<{ access_token: string; token_type: string; user: UserAccount }>("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
   logout: () => req<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
   me: () => req<UserAccount>("/auth/me"),

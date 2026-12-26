@@ -12,14 +12,21 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
   const [selected, setSelected] = useState<EvidenceIntegrityItem | null>(null);
   const [search, setSearch] = useState("");
   const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
+  const [error, setError] = useState("");
 
   const load = async () => {
-    const res = await api.listEvidence({ search: search.trim() || undefined });
-    setItems(res.items);
-    if (selected) {
-      setSelected(res.items.find((x) => x.id === selected.id) || res.items[0] || null);
-    } else if (res.items.length > 0) {
-      setSelected(res.items[0]);
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.listEvidence({ search: search.trim() || undefined });
+      setItems(res.items);
+      setSelected((current) => current ? res.items.find((x) => x.id === current.id) || res.items[0] || null : res.items[0] || null);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load evidence items.");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -29,10 +36,18 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
   }, []);
 
   const handleVerify = async (evId: number) => {
-    const updated = await api.verifyEvidence(evId);
-    setSelected(updated);
-    setMsg(`SHA-256 verification status for ${updated.evidence_uid}: ${updated.verification_status}`);
-    await load();
+    setVerifying(true);
+    setError("");
+    try {
+      const updated = await api.verifyEvidence(evId);
+      setSelected(updated);
+      setMsg(`SHA-256 verification status for ${updated.evidence_uid}: ${updated.verification_status}`);
+      await load();
+    } catch (verifyError) {
+      setError(verifyError instanceof Error ? verifyError.message : "Evidence verification failed.");
+    } finally {
+      setVerifying(false);
+    }
   };
 
   return (
@@ -47,6 +62,7 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
       </div>
 
       {msg && <div className="alert-banner alert-success">{msg}</div>}
+      {error && <div className="alert-banner alert-error" role="alert">{error} <button className="btn btn-sm" onClick={() => void load()} disabled={loading || verifying}>Retry</button></div>}
 
       <div className="card" style={{ marginBottom: 16 }}>
         <form
@@ -73,6 +89,7 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
       <div className="grid-2">
         <div className="card">
           <div className="card-title">Preserved Evidence Items ({items.length})</div>
+          {loading ? <div className="muted" role="status" aria-live="polite" style={{ padding: 16 }}>Loading evidence items…</div> : !error && items.length === 0 ? <div className="muted" style={{ padding: 16 }}>No evidence items match this search.</div> : !error && (
           <div className="table-wrap" style={{ marginTop: 10, maxHeight: 540, overflowY: "auto" }}>
             <table>
               <thead>
@@ -88,7 +105,16 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
                   <tr
                     key={ev.id}
                     className="row-click"
+                    tabIndex={0}
+                    aria-selected={selected?.id === ev.id}
+                    aria-label={`Inspect evidence ${ev.evidence_uid}, report ${ev.report_uid}, ${ev.original_filename}`}
                     onClick={() => setSelected(ev)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelected(ev);
+                      }
+                    }}
                     style={{
                       background: selected?.id === ev.id ? "rgba(59,130,246,0.12)" : undefined,
                     }}
@@ -110,11 +136,12 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
               </tbody>
             </table>
           </div>
+          )}
         </div>
 
         <div className="card">
           {!selected ? (
-            <div className="muted">Select an evidence item to verify integrity and inspect custody history.</div>
+            <div className="muted">{loading ? "Loading evidence details…" : error ? "Evidence details are unavailable until the request succeeds." : "Select an evidence item to verify integrity and inspect custody history."}</div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -123,8 +150,8 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
                   <button className="btn btn-sm" onClick={() => onOpenReport(selected.report_id)}>
                     Open Report
                   </button>
-                  <button className="btn btn-primary btn-sm" onClick={() => void handleVerify(selected.id)}>
-                    <ShieldCheck size={14} /> Verify SHA-256
+                  <button className="btn btn-primary btn-sm" onClick={() => void handleVerify(selected.id)} disabled={verifying}>
+                    <ShieldCheck size={14} /> {verifying ? "Verifying…" : "Verify SHA-256"}
                   </button>
                 </div>
               </div>
@@ -149,7 +176,7 @@ export function EvidenceExplorerView({ onOpenReport }: Props) {
               <div>
                 <div className="card-title" style={{ fontSize: "0.86rem" }}>Chain-of-Custody Log</div>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
-                  {selected.custody_events.map((ce, idx) => (
+                  {selected.custody_events.length === 0 ? <div className="muted">No custody events are available.</div> : selected.custody_events.map((ce, idx) => (
                     <div
                       key={idx}
                       style={{

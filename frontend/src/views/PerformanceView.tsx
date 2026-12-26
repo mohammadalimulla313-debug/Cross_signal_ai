@@ -5,10 +5,20 @@ import { api } from "../api";
 export function PerformanceView() {
   const [evalData, setEvalData] = useState<Record<string, unknown> | null>(null);
   const [running, setRunning] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const load = async () => {
-    const res = await api.getEvaluationResults();
-    setEvalData(res);
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.getEvaluationResults();
+      setEvalData(res);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load evaluation results.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -17,9 +27,12 @@ export function PerformanceView() {
 
   const handleRun = async () => {
     setRunning(true);
+    setError("");
     try {
       const res = await api.runEvaluation();
       setEvalData({ ...res, available: true });
+    } catch (runError) {
+      setError(runError instanceof Error ? runError.message : "Benchmark evaluation failed.");
     } finally {
       setRunning(false);
     }
@@ -44,10 +57,14 @@ export function PerformanceView() {
         </button>
       </div>
 
-      {!evalData || evalData.available === false ? (
+      {error && <div className="alert-banner alert-error" role="alert">{error} <button className="btn btn-sm" onClick={() => void load()} disabled={loading}>Retry</button></div>}
+
+      {loading ? (
+        <div className="card muted" role="status" aria-live="polite">Loading evaluation results…</div>
+      ) : error ? null : !evalData || evalData.available === false ? (
         <div className="card">
           <div className="muted">
-            {String(evalData?.message || "Click Run Benchmark Evaluation to compute real experimental results.")}
+            {String(evalData?.message || "No benchmark results are available yet. Run Benchmark Evaluation to compute measured results.")}
           </div>
         </div>
       ) : (
@@ -75,7 +92,7 @@ export function PerformanceView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {ablation.map((row) => (
+                  {ablation.length === 0 ? <tr><td colSpan={6} className="muted">No relationship evaluation results are available.</td></tr> : ablation.map((row) => (
                     <tr key={String(row.method)}>
                       <td><strong>{String(row.method)}</strong></td>
                       <td className="mono">{Number(row.precision).toFixed(4)}</td>
@@ -107,7 +124,7 @@ export function PerformanceView() {
                     </tr>
                   </thead>
                   <tbody>
-                    {entityEval.map((e) => (
+                    {entityEval.length === 0 ? <tr><td colSpan={7} className="muted">No entity extraction evaluation results are available.</td></tr> : entityEval.map((e) => (
                       <tr key={String(e.entity_type)}>
                         <td className="mono">{String(e.entity_type)}</td>
                         <td className="mono">{String(e.tp)}</td>
@@ -125,7 +142,7 @@ export function PerformanceView() {
 
             <div className="card">
               <div className="card-title">Incident Clustering Quality</div>
-              {clustering && (
+              {clustering ? (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 12 }}>
                   <div className="card" style={{ background: "var(--bg-subtle)", padding: 12 }}>
                     <div className="muted">Adjusted Rand Index (ARI)</div>
@@ -140,7 +157,7 @@ export function PerformanceView() {
                     </div>
                   </div>
                 </div>
-              )}
+              ) : <div className="muted" style={{ marginTop: 12 }}>No clustering evaluation results are available.</div>}
             </div>
           </div>
         </div>

@@ -71,6 +71,7 @@ export function EvidenceGraphView({ theme, onOpenReport, onOpenEntity }: Props) 
   const [enabledTypes, setEnabledTypes] = useState<string[]>(ALL_FILTER_KEYS);
   const [layoutMode, setLayoutMode] = useState<GraphLayoutMode>("force");
   const [searchQuery, setSearchQuery] = useState("");
+  const [keyboardNodeId, setKeyboardNodeId] = useState("");
   const [focusMode, setFocusMode] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -98,6 +99,47 @@ export function EvidenceGraphView({ theme, onOpenReport, onOpenEntity }: Props) 
   const [loadingRel, setLoadingRel] = useState(false);
 
   const palette = useMemo(() => getGraphThemePalette(theme), [theme]);
+
+  const inspectNode = (nodeId: string) => {
+    const cy = cyRef.current;
+    const node = cy?.getElementById(nodeId);
+    if (!cy || !node || node.empty()) return;
+
+    const hood = node.closedNeighborhood();
+    const connectedReports: { id: string; label: string; reportId?: number }[] = [];
+    const connectedEntities: { id: string; label: string; visualType: string; entityId?: number }[] = [];
+    const connectedEdges: { id: string; edgeType: string; label: string; metadata: Record<string, unknown> }[] = [];
+
+    hood.nodes().forEach((nbr: cytoscape.NodeSingular) => {
+      if (nbr.id() === node.id()) return;
+      const nt = String(nbr.data("node_type") || "");
+      const vt = String(nbr.data("visual_type") || nt);
+      const meta = (nbr.data("metadata") as Record<string, unknown>) || {};
+      if (nt === "report") {
+        connectedReports.push({ id: nbr.id(), label: String(nbr.data("fullLabel") || nbr.id()), reportId: meta.report_id ? Number(meta.report_id) : undefined });
+      } else {
+        connectedEntities.push({ id: nbr.id(), label: String(nbr.data("fullLabel") || nbr.id()), visualType: vt, entityId: meta.entity_id ? Number(meta.entity_id) : undefined });
+      }
+    });
+    node.connectedEdges().forEach((ed: cytoscape.EdgeSingular) => {
+      connectedEdges.push({
+        id: ed.id(),
+        edgeType: String(ed.data("edge_type") || ""),
+        label: String(ed.data("label") || ""),
+        metadata: (ed.data("metadata") as Record<string, unknown>) || {},
+      });
+    });
+
+    setKeyboardNodeId(node.id());
+    setSelectedRelationship(null);
+    setSelection({ kind: "node", data: node.data(), connectedReports, connectedEntities, connectedEdges });
+    cy.elements().removeClass("dimmed highlighted neighbor-highlight");
+    cy.elements().not(hood).addClass("dimmed");
+    hood.edges().addClass("highlighted");
+    hood.nodes().not(node).addClass("neighbor-highlight");
+    node.addClass("highlighted");
+    applyLabelVisibility(cy, labelMode, cy.zoom());
+  };
 
   const loadGraph = async () => {
     setLoading(true);
@@ -204,57 +246,7 @@ export function EvidenceGraphView({ theme, onOpenReport, onOpenEntity }: Props) 
     });
 
     cy.on("tap", "node", (evt) => {
-      const node = evt.target;
-      const hood = node.closedNeighborhood();
-      const connectedReports: { id: string; label: string; reportId?: number }[] = [];
-      const connectedEntities: { id: string; label: string; visualType: string; entityId?: number }[] = [];
-      const connectedEdges: { id: string; edgeType: string; label: string; metadata: Record<string, unknown> }[] = [];
-
-      hood.nodes().forEach((nbr: cytoscape.NodeSingular) => {
-        if (nbr.id() === node.id()) return;
-        const nt = String(nbr.data("node_type") || "");
-        const vt = String(nbr.data("visual_type") || nt);
-        const meta = (nbr.data("metadata") as Record<string, unknown>) || {};
-        if (nt === "report") {
-          connectedReports.push({
-            id: nbr.id(),
-            label: String(nbr.data("fullLabel") || nbr.id()),
-            reportId: meta.report_id ? Number(meta.report_id) : undefined,
-          });
-        } else {
-          connectedEntities.push({
-            id: nbr.id(),
-            label: String(nbr.data("fullLabel") || nbr.id()),
-            visualType: vt,
-            entityId: meta.entity_id ? Number(meta.entity_id) : undefined,
-          });
-        }
-      });
-
-      node.connectedEdges().forEach((ed: cytoscape.EdgeSingular) => {
-        connectedEdges.push({
-          id: ed.id(),
-          edgeType: String(ed.data("edge_type") || ""),
-          label: String(ed.data("label") || ""),
-          metadata: (ed.data("metadata") as Record<string, unknown>) || {},
-        });
-      });
-
-      setSelectedRelationship(null);
-      setSelection({
-        kind: "node",
-        data: node.data(),
-        connectedReports,
-        connectedEntities,
-        connectedEdges,
-      });
-
-      cy.elements().removeClass("dimmed highlighted neighbor-highlight");
-      cy.elements().not(hood).addClass("dimmed");
-      hood.edges().addClass("highlighted");
-      hood.nodes().not(node).addClass("neighbor-highlight");
-      node.addClass("highlighted");
-      applyLabelVisibility(cy, labelMode, cy.zoom());
+      inspectNode(evt.target.id());
     });
 
     cy.on("dbltap", "node", (evt) => {
@@ -856,6 +848,23 @@ export function EvidenceGraphView({ theme, onOpenReport, onOpenEntity }: Props) 
       </div>
 
       {/* MAIN GRAPH + RIGHT RELATIONSHIP INSPECTOR */}
+      {graph && graph.nodes.length > 0 && !loading && !error && (
+        <div className="controls-row" style={{ marginBottom: 10 }}>
+          <label className="muted" htmlFor="keyboard-graph-node">Keyboard node inspection</label>
+          <select
+            id="keyboard-graph-node"
+            className="select"
+            value={keyboardNodeId}
+            onChange={(event) => inspectNode(event.target.value)}
+          >
+            <option value="">Choose a graph node…</option>
+            {[...graph.nodes].sort((a, b) => a.id.localeCompare(b.id)).map((node) => (
+              <option key={node.id} value={node.id}>{node.label} ({node.node_type})</option>
+            ))}
+          </select>
+          <span className="muted" aria-live="polite">Choose a node to open its details in the inspector.</span>
+        </div>
+      )}
       <div className="graph-workspace-grid">
         <div>
           {error ? (

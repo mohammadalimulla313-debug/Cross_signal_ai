@@ -1,39 +1,107 @@
-import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronUp, HelpCircle, Play, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronUp, ExternalLink, HelpCircle, Play, X } from "lucide-react";
 import { api } from "../api";
 import { HelpTooltip } from "../components/HelpTooltip";
-import type { RelationshipRecord } from "../types";
+import "./CorrelationView.css";
+import type { NavSection, RelationshipRecord } from "../types";
 
 interface Props {
   onOpenReport: (id: number) => void;
   onDataChanged: () => void;
+  onNavigate: (section: NavSection) => void;
 }
 
-export function CorrelationView({ onOpenReport, onDataChanged }: Props) {
+function statusLabel(status: string) {
+  if (status === "candidate") return "Machine suggested · unreviewed";
+  if (status === "needs_review") return "Needs review";
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function HighlightedExcerpt({ text, indicators }: { text: string; indicators: string[] }) {
+  const terms = [...new Set(indicators.filter((value) => value && text.includes(value)))];
+  if (!terms.length) return <>{text || "No report excerpt available."}</>;
+  const parts: ReactNode[] = [];
+  let remaining = text;
+  let index = 0;
+  while (remaining) {
+    const matches = terms
+      .map((value) => ({ value, at: remaining.indexOf(value) }))
+      .filter((match) => match.at >= 0)
+      .sort((a, b) => a.at - b.at || b.value.length - a.value.length);
+    if (!matches.length) {
+      parts.push(remaining);
+      break;
+    }
+    const next = matches[0];
+    if (next.at > 0) parts.push(remaining.slice(0, next.at));
+    parts.push(<mark key={`${next.at}-${index++}`}>{next.value}</mark>);
+    remaining = remaining.slice(next.at + next.value.length);
+  }
+  return <>{parts}</>;
+}
+
+function ReportComparisonCard({
+  uid,
+  reportId,
+  channel,
+  excerpt,
+  indicators,
+  onOpenReport,
+}: {
+  uid: string;
+  reportId: number;
+  channel: string;
+  excerpt: string;
+  indicators: string[];
+  onOpenReport: (id: number) => void;
+}) {
+  return (
+    <article className="tc-report-card">
+      <div className="tc-report-head">
+        <span className="tc-channel">{channel}</span>
+        <button type="button" className="tc-open-report" onClick={() => onOpenReport(reportId)}>
+          Open report <ExternalLink size={12} />
+        </button>
+      </div>
+      <h3>{uid}</h3>
+      <p><HighlightedExcerpt text={excerpt} indicators={indicators} /></p>
+    </article>
+  );
+}
+
+export function CorrelationView({ onOpenReport, onDataChanged, onNavigate }: Props) {
   const [items, setItems] = useState<RelationshipRecord[]>([]);
   const [selected, setSelected] = useState<RelationshipRecord | null>(null);
   const [expandedEvidence, setExpandedEvidence] = useState(false);
   const [statusFilter, setStatusFilter] = useState("all");
   const [tierFilter, setTierFilter] = useState("all");
   const [running, setRunning] = useState(false);
-
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [decisionBusy, setDecisionBusy] = useState(false);
   const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
   const [analystName, setAnalystName] = useState("Lead Investigator");
   const [feedback, setFeedback] = useState("");
+  const [feedbackTone, setFeedbackTone] = useState<"success" | "error">("success");
 
   const load = async () => {
-    const res = await api.listCorrelations({ status: statusFilter, priority_tier: tierFilter });
-    setItems(res.items);
-    if (selected) {
-      setSelected(res.items.find((x) => x.id === selected.id) || res.items[0] || null);
-    } else if (res.items.length > 0) {
-      setSelected(res.items[0]);
+    setLoading(true);
+    setListError("");
+    try {
+      const response = await api.listCorrelations({ status: statusFilter, priority_tier: tierFilter });
+      setItems(response.items);
+      setSelected((current) => response.items.find((item) => item.id === current?.id) || response.items[0] || null);
+    } catch (error) {
+      setListError(error instanceof Error ? error.message : "Failed to load report correlations.");
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     void load();
+    // Filters intentionally control list refreshes; selection changes do not refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, tierFilter]);
 
@@ -41,10 +109,14 @@ export function CorrelationView({ onOpenReport, onDataChanged }: Props) {
     setRunning(true);
     setFeedback("");
     try {
-      const res = await api.runCorrelation({ min_score: 0.18, limit_reports: 120 });
-      setFeedback(`Evaluated ${res.pairs_evaluated} pairs; saved ${res.relationships_saved} candidate relationships.`);
+      const response = await api.runCorrelation({ min_score: 0.18, limit_reports: 120 });
+      setFeedback(`Evaluated ${response.pairs_evaluated} pairs; saved ${response.relationships_saved} candidate relationships.`);
+      setFeedbackTone("success");
       await load();
       onDataChanged();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Correlation run failed.");
+      setFeedbackTone("error");
     } finally {
       setRunning(false);
     }
@@ -52,206 +124,234 @@ export function CorrelationView({ onOpenReport, onDataChanged }: Props) {
 
   const handleDecision = async (decision: "confirmed" | "rejected" | "needs_review") => {
     if (!selected || reason.trim().length < 3) {
-      setFeedback("Please enter a short reason (min 3 characters) before recording your decision.");
+      setFeedback("Please enter a short reason (minimum 3 characters) before recording your decision.");
+      setFeedbackTone("error");
       return;
     }
-    const updated = await api.decideRelationship(selected.id, {
-      decision,
-      analyst_name: analystName,
-      reason,
-      notes,
-    });
-    setSelected(updated);
-    setReason("");
-    setNotes("");
-    setFeedback(`Recorded '${decision}' decision for pair #${updated.id}.`);
-    await load();
-    onDataChanged();
+    setDecisionBusy(true);
+    setFeedback("");
+    try {
+      const updated = await api.decideRelationship(selected.id, {
+        decision,
+        analyst_name: analystName,
+        reason,
+        notes,
+      });
+      setSelected(updated);
+      setReason("");
+      setNotes("");
+      setFeedback(`Recorded '${decision}' decision for pair #${updated.id}.`);
+      setFeedbackTone("success");
+      await load();
+      onDataChanged();
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : "Could not save the analyst decision.");
+      setFeedbackTone("error");
+    } finally {
+      setDecisionBusy(false);
+    }
   };
 
+  const sharedIndicators = selected?.evidence_items
+    .filter((evidence) => evidence.evidence_type === "shared_entity")
+    .map((evidence) => evidence.indicator_value) ?? [];
+  const selectedIsCurrent = selected ? items.find((item) => item.id === selected.id) ?? selected : null;
+
   return (
-    <div>
-      <div className="page-header">
+    <div className="threat-correlation">
+      <div className="tc-breadcrumb">
+        <span>Workspace <i>/</i> <strong>Threat Correlation</strong></span>
+        <div className="tc-tabs" role="group" aria-label="Threat Correlation views">
+          <button type="button" className="active" aria-current="page" onClick={() => onNavigate("correlation")}>Correlations</button>
+          <button type="button" onClick={() => onNavigate("graph")}>Evidence Graph</button>
+          <button type="button" onClick={() => onNavigate("timeline")}>Timeline</button>
+        </div>
+      </div>
+
+      <section className="tc-hero">
         <div>
-          <h1 className="page-title">
-            Cross-Channel Relationships
-            <HelpTooltip text="Machine-suggested links are prioritisation aids; investigators remain responsible for confirming or rejecting every link." />
-          </h1>
-          <div className="page-sub">
-            Simple summary by default — click View Evidence to inspect detailed rarity, semantic &amp; counter-evidence
+          <div className="tc-kicker">04 / RELATIONSHIP INTELLIGENCE</div>
+          <h1>Threat <span>Correlation.</span></h1>
+          <p>Find out which reports are connected, and why.</p>
+        </div>
+        <div className="tc-hero-actions">
+          <button type="button" className="tc-graph-link" onClick={() => onNavigate("graph")}>
+            View Evidence Graph <ExternalLink size={14} />
+          </button>
+          <button type="button" className="tc-run" onClick={() => void handleRun()} disabled={running || loading}>
+            <Play size={14} /> {running ? "Correlating…" : "Run Correlation"}
+          </button>
+        </div>
+      </section>
+
+      {feedback && <div className={`tc-feedback ${feedbackTone}`} role={feedbackTone === "error" ? "alert" : "status"}>{feedback}</div>}
+
+      <section className="tc-filters" aria-label="Filter report pairs">
+        <div className="tc-filter-group">
+          <label className="tc-filter-field">
+            <span>Review status</span>
+            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+              <option value="all">All review statuses</option>
+              <option value="candidate">Machine suggested</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="needs_review">Needs review</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </label>
+          <label className="tc-filter-field">
+            <span>Priority</span>
+            <select value={tierFilter} onChange={(event) => setTierFilter(event.target.value)}>
+              <option value="all">All priority levels</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+        </div>
+        <span className="tc-filter-hint">Filter report pairs</span>
+      </section>
+
+      {listError && <div className="tc-list-error" role="alert"><span>{listError}</span><button type="button" onClick={() => void load()}>Retry</button></div>}
+
+      <div className="tc-workspace">
+        <section className="tc-panel tc-pair-panel">
+          <div className="tc-panel-head">
+            <div><h2>Related reports</h2><p>Choose a pair to compare.</p></div>
+            <span className="tc-count">{loading ? "Loading…" : `${items.length} pairs`}</span>
           </div>
-        </div>
-        <button className="btn btn-primary" onClick={() => void handleRun()} disabled={running}>
-          <Play size={14} /> {running ? "Correlating..." : "Run Correlation"}
-        </button>
-      </div>
-
-      {feedback && <div className="alert-banner alert-success">{feedback}</div>}
-
-      <div className="card" style={{ marginBottom: 14 }}>
-        <div className="controls-row" style={{ marginBottom: 0 }}>
-          <select className="select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="all">All Review Statuses</option>
-            <option value="candidate">Candidate (Machine Suggested)</option>
-            <option value="confirmed">Analyst Confirmed</option>
-            <option value="needs_review">Needs Review</option>
-            <option value="rejected">Rejected</option>
-          </select>
-
-          <select className="select" value={tierFilter} onChange={(e) => setTierFilter(e.target.value)}>
-            <option value="all">All Priority Levels</option>
-            <option value="high">High Priority</option>
-            <option value="medium">Medium Priority</option>
-            <option value="low">Low Priority</option>
-          </select>
-        </div>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "390px 1fr", gap: 16, alignItems: "start" }}>
-        <div className="card" style={{ maxHeight: 650, overflowY: "auto" }}>
-          <div className="card-title">Pairs ({items.length})</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-            {items.map((rel) => (
-              <div
-                key={rel.id}
-                onClick={() => {
-                  setSelected(rel);
-                  setExpandedEvidence(false);
-                }}
-                style={{
-                  padding: 10,
-                  borderRadius: 8,
-                  border: `1px solid ${selected?.id === rel.id ? "var(--accent)" : "var(--border)"}`,
-                  background: selected?.id === rel.id ? "rgba(59,130,246,0.1)" : "var(--bg-subtle)",
-                  cursor: "pointer",
-                }}
+          <div className="tc-pairs">
+            {loading && items.length === 0 && <div className="tc-pair-state">Loading report pairs…</div>}
+            {!loading && !listError && items.length === 0 && <div className="tc-pair-state">No report pairs match these filters.</div>}
+            {items.map((relationship) => (
+              <button
+                type="button"
+                key={relationship.id}
+                className={`tc-pair${selected?.id === relationship.id ? " selected" : ""}`}
+                aria-pressed={selected?.id === relationship.id}
+                onClick={() => { setSelected(relationship); setExpandedEvidence(false); setFeedback(""); }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong className="mono">{rel.report_a_uid} ↔ {rel.report_b_uid}</strong>
-                  <span className={`badge ${rel.priority_tier === "high" ? "badge-red" : "badge-amber"}`}>
-                    {rel.overall_score.toFixed(2)} ({rel.priority_tier})
-                  </span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4, fontSize: "0.78rem" }}>
-                  <span className="muted">{rel.channel_pair}</span>
-                  <span className={`badge ${rel.status === "confirmed" ? "badge-green" : "badge-blue"}`}>
-                    {rel.status === "candidate" ? "Machine Suggested" : rel.status}
-                  </span>
-                </div>
-              </div>
+                <span className="tc-pair-title">
+                  <span className="tc-simple-pair">{relationship.report_a_channel} + {relationship.report_b_channel}</span>
+                  <span className="tc-score">{relationship.overall_score.toFixed(2)}</span>
+                </span>
+                <span className="tc-pair-bottom">
+                  <span className="tc-ids">{relationship.report_a_uid} ↔ {relationship.report_b_uid}</span>
+                  <span className={`tc-priority ${relationship.priority_tier}`}>{relationship.priority_tier} priority</span>
+                </span>
+                <span className={`tc-status ${relationship.status}`}>{statusLabel(relationship.status)}</span>
+              </button>
             ))}
           </div>
-        </div>
+          <div className="tc-table-foot">Correlation scores are heuristic prioritisation aids, not fraud probabilities.</div>
+        </section>
 
-        <div className="card">
-          {!selected ? (
-            <div className="muted">Select a pair to review.</div>
+        <section className="tc-panel tc-detail-panel" aria-live="polite">
+          {!selectedIsCurrent ? (
+            <div className="tc-empty">{loading ? "Loading correlation details…" : "Select a pair to review."}</div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {/* Default Simple View */}
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 8 }}>
+            <div className="tc-detail">
+              <div className="tc-detail-top">
                 <div>
-                  <h2 style={{ margin: 0, fontSize: "1.06rem" }}>
-                    {selected.report_a_uid} ↔ {selected.report_b_uid}
-                  </h2>
-                  <div className="muted">
-                    {selected.channel_pair} · Heuristic Score:{" "}
-                    <strong>{selected.overall_score.toFixed(3)}</strong>
-                    <HelpTooltip text="Heuristic prioritisation score (0–1). Higher score = more corroborating indicators, not proof of common attacker." />
-                  </div>
+                  <div className="tc-small-kicker">SELECTED RELATIONSHIP · #{selectedIsCurrent.id}</div>
+                  <h2>{selectedIsCurrent.report_a_channel} + {selectedIsCurrent.report_b_channel}</h2>
+                  <p className="tc-pair-label">{selectedIsCurrent.report_a_uid} ↔ {selectedIsCurrent.report_b_uid}</p>
                 </div>
-                <span className={`badge ${selected.status === "confirmed" ? "badge-green" : "badge-amber"}`}>
-                  {selected.status === "candidate" ? "Machine Suggested (Unreviewed)" : `Analyst: ${selected.status}`}
-                </span>
+                <span className={`tc-status ${selectedIsCurrent.status}`}>{statusLabel(selectedIsCurrent.status)}</span>
               </div>
 
-              <div className="grid-2" style={{ marginBottom: 0 }}>
-                <div className="card" style={{ background: "var(--bg-subtle)", padding: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <strong className="mono">{selected.report_a_uid} ({selected.report_a_channel})</strong>
-                    <button className="btn btn-sm" onClick={() => onOpenReport(selected.report_a_id)}>Open</button>
-                  </div>
-                  <div className="muted" style={{ marginTop: 4 }}>{selected.report_a_excerpt}</div>
+              <div className="tc-scorebar">
+                <div>
+                  <strong>Relationship score <HelpTooltip text="Heuristic prioritisation score (0–1). Higher score means more corroborating evidence; it is not proof of a shared attacker." /></strong>
+                  <div className="tc-meter"><i style={{ width: `${Math.max(0, Math.min(100, selectedIsCurrent.overall_score * 100))}%` }} /></div>
+                  <small>Heuristic score · not a fraud probability</small>
                 </div>
-                <div className="card" style={{ background: "var(--bg-subtle)", padding: 10 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <strong className="mono">{selected.report_b_uid} ({selected.report_b_channel})</strong>
-                    <button className="btn btn-sm" onClick={() => onOpenReport(selected.report_b_id)}>Open</button>
-                  </div>
-                  <div className="muted" style={{ marginTop: 4 }}>{selected.report_b_excerpt}</div>
-                </div>
+                <span className="tc-score-value">{selectedIsCurrent.overall_score.toFixed(3)}</span>
+                <span className={`tc-priority ${selectedIsCurrent.priority_tier}`}>{selectedIsCurrent.priority_tier} priority</span>
               </div>
 
-              <div>
-                <div className="muted" style={{ marginBottom: 4 }}>Shared Indicators</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {selected.evidence_items
-                    .filter((ev) => ev.evidence_type === "shared_entity")
-                    .map((ev) => (
-                      <span key={ev.id} className="badge badge-cyan">{ev.indicator_value}</span>
-                    ))}
-                </div>
+              <section className="tc-evidence-summary">
+                <h3>Why are these reports connected?</h3>
+                <p>Shared indicators and scoring signals returned by the correlation service.</p>
+                {sharedIndicators.length ? (
+                  <div className="tc-signals">{sharedIndicators.map((indicator, index) => <span className="tc-signal" key={`${indicator}-${index}`}>{indicator}</span>)}</div>
+                ) : <div className="tc-no-shared">No shared entity indicators were returned for this pair.</div>}
+              </section>
+
+              <h3 className="tc-compare-heading">Compare reports</h3>
+              <div className="tc-compare">
+                <ReportComparisonCard
+                  uid={selectedIsCurrent.report_a_uid}
+                  reportId={selectedIsCurrent.report_a_id}
+                  channel={selectedIsCurrent.report_a_channel}
+                  excerpt={selectedIsCurrent.report_a_excerpt}
+                  indicators={sharedIndicators}
+                  onOpenReport={onOpenReport}
+                />
+                <ReportComparisonCard
+                  uid={selectedIsCurrent.report_b_uid}
+                  reportId={selectedIsCurrent.report_b_id}
+                  channel={selectedIsCurrent.report_b_channel}
+                  excerpt={selectedIsCurrent.report_b_excerpt}
+                  indicators={sharedIndicators}
+                  onOpenReport={onOpenReport}
+                />
               </div>
 
-              {/* Progressive Disclosure Toggle */}
-              <button className="btn" onClick={() => setExpandedEvidence((v) => !v)}>
-                {expandedEvidence ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {expandedEvidence ? "Hide Detailed Evidence" : "View Evidence & Scoring Breakdown"}
-              </button>
-
-              {expandedEvidence && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, background: "var(--bg-subtle)", borderRadius: 10 }}>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
-                    {[
-                      { lbl: "Exact Match", val: selected.exact_entity_score },
-                      { lbl: "Rarity", val: selected.rarity_score },
-                      { lbl: "Semantic", val: selected.semantic_score },
-                      { lbl: "Temporal", val: selected.temporal_score },
-                      { lbl: "Threat Intel", val: selected.threat_intel_score },
-                    ].map((f) => (
-                      <div key={f.lbl} className="card" style={{ padding: 8 }}>
-                        <div className="muted" style={{ fontSize: "0.72rem" }}>{f.lbl}</div>
-                        <div className="mono" style={{ fontWeight: 700 }}>{f.val.toFixed(3)}</div>
+              <section className="tc-expanded-wrap">
+                <button type="button" className="tc-expand" aria-expanded={expandedEvidence} onClick={() => setExpandedEvidence((open) => !open)}>
+                  <span>{expandedEvidence ? <ChevronUp size={15} /> : <ChevronDown size={15} />} {expandedEvidence ? "Hide detailed evidence" : "View detailed evidence"}</span>
+                  <span>Scoring breakdown</span>
+                </button>
+                {expandedEvidence && (
+                  <div className="tc-expanded">
+                    <div className="tc-factor-grid">
+                      {[
+                        { label: "Exact match", value: selectedIsCurrent.exact_entity_score },
+                        { label: "Rarity", value: selectedIsCurrent.rarity_score },
+                        { label: "Semantic", value: selectedIsCurrent.semantic_score },
+                        { label: "Temporal", value: selectedIsCurrent.temporal_score },
+                        { label: "Threat intel", value: selectedIsCurrent.threat_intel_score },
+                      ].map((factor) => (
+                        <div className="tc-factor" key={factor.label}><span>{factor.label}</span><strong>{factor.value.toFixed(3)}</strong></div>
+                      ))}
+                    </div>
+                    <p className="tc-explanation">{selectedIsCurrent.explanation_text || "No scoring explanation was returned."}</p>
+                    {selectedIsCurrent.evidence_items.length > 0 && (
+                      <div className="tc-evidence-items">
+                        <h4>Evidence contributions</h4>
+                        {selectedIsCurrent.evidence_items.map((evidence) => (
+                          <article className="tc-evidence-item" key={evidence.id}>
+                            <div><strong>{evidence.evidence_type.replaceAll("_", " ")}</strong><span>{evidence.indicator_value || "Indicator unavailable"}</span></div>
+                            <p>Weight {evidence.weight_contribution.toFixed(3)} · rarity {evidence.rarity_weight.toFixed(3)}</p>
+                            {Object.keys(evidence.details).length > 0 && <pre>{JSON.stringify(evidence.details, null, 2)}</pre>}
+                          </article>
+                        ))}
                       </div>
-                    ))}
+                    )}
+                    {selectedIsCurrent.counter_evidence.length > 0 && <p className="tc-caution"><strong>Counter-evidence:</strong> {selectedIsCurrent.counter_evidence.join(" · ")}</p>}
+                    {selectedIsCurrent.missing_evidence.length > 0 && <p className="tc-missing"><strong>Missing evidence:</strong> {selectedIsCurrent.missing_evidence.join(" · ")}</p>}
+                    {!selectedIsCurrent.counter_evidence.length && !selectedIsCurrent.missing_evidence.length && <p className="tc-detail-note">No counter-evidence or missing-evidence notes were returned.</p>}
+                    <p className="tc-detail-note">A heuristic score is not a fraud probability. Machine-suggested links remain unconfirmed until reviewed.</p>
                   </div>
-                  <div className="muted">{selected.explanation_text}</div>
-                  {selected.counter_evidence.length > 0 && (
-                    <div style={{ fontSize: "0.8rem", color: "#fbbf24" }}>
-                      <strong>Counter-evidence:</strong> {selected.counter_evidence.join(" · ")}
-                    </div>
-                  )}
-                  {selected.missing_evidence.length > 0 && (
-                    <div style={{ fontSize: "0.8rem", color: "#60a5fa" }}>
-                      <strong>Missing evidence:</strong> {selected.missing_evidence.join(" · ")}
-                    </div>
-                  )}
-                </div>
-              )}
+                )}
+              </section>
 
-              {/* Analyst Review Actions */}
-              <div className="card" style={{ background: "var(--bg-subtle)", padding: 12 }}>
-                <div className="card-title" style={{ fontSize: "0.88rem" }}>Analyst Decision</div>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: 8, marginTop: 8 }}>
-                  <input className="input" value={analystName} onChange={(e) => setAnalystName(e.target.value)} placeholder="Analyst" />
-                  <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for decision (required)..." />
+              <section className="tc-review">
+                <div className="tc-review-title"><h3>Analyst decision</h3><span>Reason required</span></div>
+                <div className="tc-review-fields">
+                  <label><span>Analyst</span><input value={analystName} onChange={(event) => setAnalystName(event.target.value)} placeholder="Analyst name" /></label>
+                  <label><span>Decision reason</span><input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Reason for decision (minimum 3 characters)" /></label>
                 </div>
-                <textarea className="textarea" rows={2} style={{ width: "100%", marginTop: 8 }} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes..." />
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <button className="btn btn-success btn-sm" onClick={() => void handleDecision("confirmed")}>
-                    <Check size={14} /> Confirm
-                  </button>
-                  <button className="btn btn-sm" onClick={() => void handleDecision("needs_review")}>
-                    <HelpCircle size={14} /> Needs Review
-                  </button>
-                  <button className="btn btn-danger btn-sm" onClick={() => void handleDecision("rejected")}>
-                    <X size={14} /> Reject
-                  </button>
+                <label className="tc-notes"><span>Optional notes</span><textarea rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Additional review notes…" /></label>
+                <div className="tc-review-actions">
+                  <button type="button" className="confirm" disabled={decisionBusy} onClick={() => void handleDecision("confirmed")}><Check size={14} /> Confirm</button>
+                  <button type="button" className="needs-review" disabled={decisionBusy} onClick={() => void handleDecision("needs_review")}><HelpCircle size={14} /> Needs review</button>
+                  <button type="button" className="reject" disabled={decisionBusy} onClick={() => void handleDecision("rejected")}><X size={14} /> Reject</button>
                 </div>
-              </div>
+              </section>
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

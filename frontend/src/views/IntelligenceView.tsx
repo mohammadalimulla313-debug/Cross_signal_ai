@@ -9,12 +9,21 @@ export function IntelligenceView() {
   const [configured, setConfigured] = useState(false);
   const [items, setItems] = useState<ThreatIntelItem[]>([]);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [lookingUp, setLookingUp] = useState(false);
 
   const load = async () => {
-    const res = await api.listThreatIntel();
-    setConfigured(res.urlhaus_configured);
-    setItems(res.items);
+    setLoading(true);
+    setError("");
+    try {
+      const res = await api.listThreatIntel();
+      setConfigured(res.urlhaus_configured);
+      setItems(res.items);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load threat intelligence history.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -22,7 +31,7 @@ export function IntelligenceView() {
   }, []);
 
   const handleLookup = async () => {
-    setLoading(true);
+    setLookingUp(true);
     setError("");
     try {
       await api.lookupThreatIntel(indicator, indType);
@@ -30,7 +39,7 @@ export function IntelligenceView() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Lookup failed");
     } finally {
-      setLoading(false);
+      setLookingUp(false);
     }
   };
 
@@ -72,16 +81,20 @@ export function IntelligenceView() {
           />
           <button
             className="btn btn-primary btn-sm"
-            disabled={loading}
+            disabled={lookingUp || !indicator.trim()}
             onClick={() => void handleLookup()}
           >
-            <Search size={14} /> Query URLhaus
+            <Search size={14} /> {lookingUp ? "Querying…" : "Query URLhaus"}
           </button>
         </div>
       </div>
 
       <div className="card">
-        <div className="card-title">Enrichment History ({items.length})</div>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+          <div className="card-title">Enrichment History ({items.length})</div>
+          {error && <button className="btn btn-sm" onClick={() => void load()} disabled={loading}>Retry history</button>}
+        </div>
+        {loading ? <div className="muted" role="status" aria-live="polite" style={{ padding: 16 }}>Loading enrichment history…</div> : !error && items.length === 0 ? <div className="muted" style={{ padding: 16 }}>No enrichment history is available.</div> : !error && (
         <div className="table-wrap" style={{ marginTop: 10 }}>
           <table>
             <thead>
@@ -120,6 +133,7 @@ export function IntelligenceView() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </div>
   );

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Briefcase,
-  FileText,
   GitBranch,
   Play,
   RefreshCw,
@@ -202,13 +201,6 @@ export function QuickAction({
       detail: "Confirm or reject links",
       icon: <GitBranch size={15} />,
       onClick: () => onNavigate("correlation"),
-    },
-    {
-      id: "export",
-      label: "Generate Investigation Report",
-      detail: "Case PDF & CSV exports",
-      icon: <FileText size={15} />,
-      onClick: () => onNavigate("exports"),
     },
   ];
 

@@ -1,43 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
-  Bell,
-  Bookmark,
-  BookOpen,
-  Briefcase,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Command,
-  Cpu,
-  Database,
-  FileSearch,
-  FileText,
   GitBranch,
-  Globe,
-  HardDrive,
   Layers,
-  LayoutDashboard,
-  Lock,
   LogOut,
   Menu,
-  Moon,
   Network,
-  Search,
+  ScanSearch,
   Settings,
-  Shield,
-  ShieldCheck,
-  Sun,
-  UploadCloud,
-  User,
+  X,
 } from "lucide-react";
+import CrossSignalMark from "./assets/CrossSignalMark.svg";
+import { SignalBackdrop } from "./components/SignalBackdrop";
 import { api, getStoredToken, setStoredToken } from "./api";
-import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
-import { GlossaryModal } from "./components/HelpTooltip";
+import { DigitalLockAuth, type AuthMode } from "./components/DigitalLockAuth";
+import { StatusBadge } from "./components/ui/RelayPrimitives";
 import type { HealthStatus, NavSection, UserAccount } from "./types";
-import { AdvancedAnalyticsView } from "./views/AdvancedAnalyticsView";
-import { AuditLogsView } from "./views/AuditLogsView";
 import { CasesView } from "./views/CasesView";
 import { ClustersView } from "./views/ClustersView";
 import { CorrelationView } from "./views/CorrelationView";
@@ -45,78 +24,72 @@ import { DatasetsView } from "./views/DatasetsView";
 import { EntityIntelligenceView } from "./views/EntityIntelligenceView";
 import { EvidenceExplorerView } from "./views/EvidenceExplorerView";
 import { EvidenceGraphView } from "./views/EvidenceGraphView";
-import { ExportsView } from "./views/ExportsView";
-import { GlobalSearchView } from "./views/GlobalSearchView";
 import { IntelligenceView } from "./views/IntelligenceView";
 import { InvestigationWorkspaceView } from "./views/InvestigationWorkspaceView";
-import { NotificationsView } from "./views/NotificationsView";
 import { OverviewView } from "./views/OverviewView";
 import { PerformanceView } from "./views/PerformanceView";
 import { ReportAnalysisView } from "./views/ReportAnalysisView";
-import { SavedViewsView } from "./views/SavedViewsView";
 import { ScamDetectionView } from "./views/ScamDetectionView";
 import { SettingsView } from "./views/SettingsView";
-import { SystemHealthView } from "./views/SystemHealthView";
 import { TimelineView } from "./views/TimelineView";
 import { UploadView } from "./views/UploadView";
 
-interface NavGroup {
-  group: string;
-  items: { id: NavSection; label: string; tip: string; icon: typeof Activity }[];
+interface PrimaryNavItem {
+  id: NavSection;
+  label: string;
+  icon: typeof Activity;
+  subViews?: { id: NavSection; label: string }[];
 }
 
-// Simplified 6-Section Information Architecture
-const NAV_GROUPS: NavGroup[] = [
+const PRIMARY_NAV: PrimaryNavItem[] = [
+  { id: "overview", label: "Dashboard", icon: Activity },
   {
-    group: "OVERVIEW",
-    items: [
-      { id: "overview", label: "Dashboard", tip: "Executive SOC intelligence overview", icon: Activity },
-      { id: "notifications", label: "Recent Activity", tip: "Alerts and system notifications", icon: Bell },
-      { id: "health", label: "System Status", tip: "Subsystem availability & DB backups", icon: HardDrive },
+    id: "upload",
+    label: "Threat Scanner",
+    icon: ScanSearch,
+    subViews: [
+      { id: "upload", label: "Scanner" },
+      { id: "analysis", label: "All Reports" },
     ],
   },
   {
-    group: "ANALYZE",
-    items: [
-      { id: "upload", label: "Upload Reports", tip: "Guided 7-step upload & analysis workflow", icon: UploadCloud },
-      { id: "analysis", label: "All Reports", tip: "Browse and inspect report details", icon: FileSearch },
-      { id: "detection", label: "Scam Detection", tip: "TF-IDF + Logistic Regression classifier", icon: Cpu },
+    id: "entities",
+    label: "Indicator Analysis",
+    icon: Network,
+    subViews: [
+      { id: "entities", label: "Entities" },
+      { id: "intelligence", label: "Threat Intel" },
+      { id: "evidence", label: "Evidence" },
     ],
   },
   {
-    group: "INVESTIGATE",
-    items: [
-      { id: "correlation", label: "Relationships", tip: "Cross-channel link scoring & decisions", icon: GitBranch },
-      { id: "entities", label: "Entity Explorer", tip: "Normalized URLs, domains, phones & emails", icon: Network },
-      { id: "graph", label: "Evidence Graph", tip: "Interactive Cytoscape.js network", icon: Shield },
-      { id: "clusters", label: "Incident Clusters", tip: "Machine-suggested vs confirmed groups", icon: Layers },
-      { id: "timeline", label: "Timeline", tip: "Chronological event explorer", icon: Clock },
-      { id: "evidence", label: "Evidence Library", tip: "SHA-256 verification & custody logs", icon: ShieldCheck },
+    id: "correlation",
+    label: "Threat Correlation",
+    icon: GitBranch,
+    subViews: [
+      { id: "correlation", label: "Correlations" },
+      { id: "graph", label: "Evidence Graph" },
+      { id: "timeline", label: "Timeline" },
     ],
   },
   {
-    group: "CASES",
-    items: [
-      { id: "cases", label: "All Cases", tip: "Create & manage investigation cases", icon: Briefcase },
-      { id: "workspace", label: "Active Investigations", tip: "Unified case workbench", icon: LayoutDashboard },
-      { id: "views", label: "Saved Views", tip: "Reusable investigation filters", icon: Bookmark },
+    id: "clusters",
+    label: "Scam Campaigns",
+    icon: Layers,
+    subViews: [
+      { id: "clusters", label: "Clusters" },
+      { id: "cases", label: "Cases" },
+      { id: "workspace", label: "Workspace" },
     ],
   },
   {
-    group: "INTELLIGENCE & ANALYTICS",
-    items: [
-      { id: "analytics", label: "Advanced Analytics", tip: "4-tab Recharts data visualization center", icon: BarChart3 },
-      { id: "intelligence", label: "Threat Intelligence", tip: "URLhaus indicator enrichment", icon: Globe },
-      { id: "performance", label: "Model Performance", tip: "Benchmark metrics & ablation study", icon: Activity },
-      { id: "datasets", label: "Dataset Insights", tip: "Public vs synthetic dataset separation", icon: Database },
-    ],
-  },
-  {
-    group: "ADMINISTRATION",
-    items: [
-      { id: "exports", label: "Reports & Exports", tip: "Custom PDF builder & CSV downloads", icon: FileText },
-      { id: "audit", label: "Audit Logs", tip: "Security & analyst audit trail", icon: Lock },
-      { id: "settings", label: "Settings", tip: "Users, thresholds & theme settings", icon: Settings },
+    id: "detection",
+    label: "Model Evaluation",
+    icon: BarChart3,
+    subViews: [
+      { id: "detection", label: "Classifier" },
+      { id: "performance", label: "Performance" },
+      { id: "datasets", label: "Datasets" },
     ],
   },
 ];
@@ -124,31 +97,41 @@ const NAV_GROUPS: NavGroup[] = [
 function getInitialTheme(): "dark" | "light" {
   const saved = localStorage.getItem("crosssignal_theme");
   if (saved === "dark" || saved === "light") return saved;
-  return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  return "dark";
+}
+
+function getActiveGroup(section: NavSection): PrimaryNavItem | undefined {
+  return PRIMARY_NAV.find(
+    (item) => item.id === section || item.subViews?.some((sub) => sub.id === section)
+  );
 }
 
 export function App() {
   const [user, setUser] = useState<UserAccount | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [loginEmail, setLoginEmail] = useState("investigator@crosssignal.ai");
-  const [loginPassword, setLoginPassword] = useState("Investigator@123");
-  const [loginError, setLoginError] = useState("");
+  const [authError, setAuthError] = useState("");
+  const initialAuthMode: AuthMode =
+    window.location.hash === "#login" ||
+    new URLSearchParams(window.location.search).get("mode") === "login"
+      ? "login"
+      : "signup";
 
   const [section, setSection] = useState<NavSection>("overview");
+  const [navOpen, setNavOpen] = useState(false);
+  const [pageMotion, setPageMotion] = useState<"a" | "b" | "">("");
+  const [signalSweep, setSignalSweep] = useState(false);
+  const [navIndicator, setNavIndicator] = useState({ left: 0, width: 0, visible: false });
+  const [subnavIndicator, setSubnavIndicator] = useState({ left: 0, width: 0, visible: false });
+  const primaryNavItemsRef = useRef<HTMLDivElement>(null);
+  const subnavItemsRef = useRef<HTMLDivElement>(null);
+  const motionCounter = useRef(0);
+  const outgoingSnapshot = useRef<HTMLElement | null>(null);
+  const outgoingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sweepTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">(getInitialTheme);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  // Keep primary OVERVIEW & ANALYZE expanded by default; collapse secondary groups until clicked
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
-    ADMINISTRATION: true,
-  });
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [glossaryOpen, setGlossaryOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
-  const [globalQuery, setGlobalQuery] = useState("");
-  const [submittedSearch, setSubmittedSearch] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<number | null>(null);
   const [reportChannelFilter, setReportChannelFilter] = useState<string>("all");
   const [selectedEntityId, setSelectedEntityId] = useState<number | null>(null);
@@ -159,61 +142,161 @@ export function App() {
     localStorage.setItem("crosssignal_theme", theme);
   }, [theme]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPaletteOpen((v) => !v);
+  useLayoutEffect(() => {
+    const updateIndicator = () => {
+      const container = primaryNavItemsRef.current;
+      const activeItem = container?.querySelector<HTMLElement>(".primary-nav-item.active");
+      if (!container || !activeItem || !activeItem.offsetParent) {
+        setNavIndicator((current) => current.visible ? { ...current, visible: false } : current);
+        return;
       }
+      const next = { left: activeItem.offsetLeft, width: activeItem.offsetWidth, visible: true };
+      setNavIndicator((current) => current.left === next.left && current.width === next.width && current.visible
+        ? current
+        : next);
     };
+    updateIndicator();
+    window.addEventListener("resize", updateIndicator);
+    return () => window.removeEventListener("resize", updateIndicator);
+  }, [section, navOpen]);
+
+  useLayoutEffect(() => {
+    const updateIndicator = () => {
+      const container = subnavItemsRef.current;
+      const activeItem = container?.querySelector<HTMLElement>("button.active");
+      if (!container || !activeItem || !activeItem.offsetParent) {
+        setSubnavIndicator((current) => current.visible ? { ...current, visible: false } : current);
+        return;
+      }
+      const next = { left: activeItem.offsetLeft, width: activeItem.offsetWidth, visible: true };
+      setSubnavIndicator((current) => current.left === next.left && current.width === next.width && current.visible
+        ? current
+        : next);
+    };
+    updateIndicator();
+    window.addEventListener("resize", updateIndicator);
+    return () => window.removeEventListener("resize", updateIndicator);
+  }, [section]);
+
+  useEffect(() => {
     const onUnauth = () => {
       setStoredToken(null);
       setUser(null);
+      setAuthError("Session expired. Please sign in again.");
     };
-    window.addEventListener("keydown", onKey);
     window.addEventListener("crosssignal:unauthorized", onUnauth);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("crosssignal:unauthorized", onUnauth);
-    };
+    return () => window.removeEventListener("crosssignal:unauthorized", onUnauth);
   }, []);
 
-  const refreshHealth = () => {
-    void api
-      .health()
-      .then((res) => {
-        setHealth(res);
-        setHealthFailed(false);
-      })
-      .catch(() => {
-        setHealth(null);
-        setHealthFailed(true);
-      });
+  const refreshHealth = async () => {
+    try {
+      const h = await api.health();
+      setHealth(h);
+      setHealthFailed(false);
+    } catch {
+      setHealthFailed(true);
+    }
   };
 
+  const navigateTo = (nextSection: NavSection) => {
+    if (nextSection === section) return;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const main = document.querySelector<HTMLElement>(".workspace-main");
+    const currentPage = main?.querySelector<HTMLElement>(".workspace-page-transition:not(.workspace-page-outgoing)");
+
+    if (outgoingTimer.current) clearTimeout(outgoingTimer.current);
+    outgoingSnapshot.current?.remove();
+    outgoingSnapshot.current = null;
+
+    if (!reducedMotion && main && currentPage) {
+      const pageRect = currentPage.getBoundingClientRect();
+      const mainRect = main.getBoundingClientRect();
+      const snapshot = currentPage.cloneNode(true) as HTMLElement;
+      snapshot.classList.add("workspace-page-outgoing");
+      snapshot.classList.remove("workspace-page-motion-a", "workspace-page-motion-b", "has-signal-sweep");
+      snapshot.removeAttribute("id");
+      snapshot.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+      snapshot.style.top = `${pageRect.top - mainRect.top}px`;
+      snapshot.style.left = `${pageRect.left - mainRect.left}px`;
+      snapshot.style.width = `${pageRect.width}px`;
+      snapshot.style.height = `${pageRect.height}px`;
+      snapshot.setAttribute("aria-hidden", "true");
+      snapshot.inert = true;
+      main.appendChild(snapshot);
+      outgoingSnapshot.current = snapshot;
+      outgoingTimer.current = setTimeout(() => {
+        snapshot.remove();
+        if (outgoingSnapshot.current === snapshot) outgoingSnapshot.current = null;
+      }, 330);
+    }
+
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    if (reducedMotion) {
+      setPageMotion("");
+      setSignalSweep(false);
+    } else {
+      motionCounter.current += 1;
+      setPageMotion(motionCounter.current % 2 === 0 ? "b" : "a");
+      setSignalSweep(true);
+      sweepTimer.current = setTimeout(() => {
+        setSignalSweep(false);
+        setPageMotion("");
+      }, 450);
+    }
+    setSection(nextSection);
+  };
+
+  useEffect(() => () => {
+    if (outgoingTimer.current) clearTimeout(outgoingTimer.current);
+    if (sweepTimer.current) clearTimeout(sweepTimer.current);
+    outgoingSnapshot.current?.remove();
+  }, []);
+
   useEffect(() => {
-    refreshHealth();
-    const tok = getStoredToken();
-    if (!tok) {
+    const token = getStoredToken();
+    if (!token) {
       setAuthChecking(false);
       return;
     }
     api
       .me()
-      .then(setUser)
-      .catch(() => setStoredToken(null))
+      .then((u) => {
+        setUser(u);
+        void refreshHealth();
+      })
+      .catch(() => {
+        setStoredToken(null);
+        setUser(null);
+      })
       .finally(() => setAuthChecking(false));
   }, []);
 
-  const performLogin = async (email: string, pwd: string) => {
-    setLoginError("");
+  const handleLogin = async (email: string, password: string) => {
+    setAuthError("");
     try {
-      const res = await api.login(email, pwd);
+      const res = await api.login(email, password);
       setStoredToken(res.access_token);
       setUser(res.user);
-      refreshHealth();
+      void refreshHealth();
     } catch (e) {
-      setLoginError(e instanceof Error ? e.message : "Authentication failed");
+      setAuthError(e instanceof Error ? e.message : "Login failed");
+    }
+  };
+
+  const handleSignup = async (payload: {
+    full_name: string;
+    email: string;
+    password: string;
+    confirm_password: string;
+  }) => {
+    setAuthError("");
+    try {
+      const res = await api.signup(payload);
+      setStoredToken(res.access_token);
+      setUser(res.user);
+      void refreshHealth();
+    } catch (e) {
+      setAuthError(e instanceof Error ? e.message : "Signup failed");
     }
   };
 
@@ -221,347 +304,121 @@ export function App() {
     try {
       await api.logout();
     } catch {
-      // ignore
+      // Ignore network errors on logout
     }
     setStoredToken(null);
     setUser(null);
   };
 
-  const paletteActions: PaletteAction[] = useMemo(
-    () => [
-      ...NAV_GROUPS.flatMap((g) =>
-        g.items.map((item) => ({
-          id: item.id,
-          label: `${item.label} — ${item.tip}`,
-          category: g.group,
-          section: item.id,
-          onTrigger: () => setSection(item.id),
-        }))
-      ),
-      {
-        id: "glossary",
-        label: "Open Investigator Glossary",
-        category: "HELP",
-        onTrigger: () => setGlossaryOpen(true),
-      },
-    ],
-    []
-  );
-
-  const activeGroup =
-    NAV_GROUPS.find((g) => g.items.some((i) => i.id === section))?.group || "INTELLIGENCE";
-  const activeLabel =
-    NAV_GROUPS.flatMap((g) => g.items).find((i) => i.id === section)?.label ||
-    (section === "search" ? "Global Search" : "Overview");
-
   if (authChecking) {
-    return <div className="login-shell">Verifying CrossSignal AI session...</div>;
-  }
-
-  if (!user) {
     return (
-      <div className="login-shell">
-        <div className="card" style={{ width: "min(450px, 95vw)", padding: 26 }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div className="brand-badge">
-                <Shield size={18} />
-              </div>
-              <div>
-                <h1 style={{ margin: 0, fontSize: "1.15rem" }}>CrossSignal AI</h1>
-                <div className="muted">Explainable Scam Intelligence &amp; Forensics</div>
-              </div>
-            </div>
-            <div className="segmented-theme" role="group" aria-label="Color theme">
-              <button
-                type="button"
-                className={`segmented-theme-btn ${theme === "light" ? "active" : ""}`}
-                aria-pressed={theme === "light"}
-                onClick={() => setTheme("light")}
-              >
-                <Sun size={13} /> Light
-              </button>
-              <button
-                type="button"
-                className={`segmented-theme-btn ${theme === "dark" ? "active" : ""}`}
-                aria-pressed={theme === "dark"}
-                onClick={() => setTheme("dark")}
-              >
-                <Moon size={13} /> Dark
-              </button>
-            </div>
-          </div>
-
-          {healthFailed && (
-            <div className="alert-banner alert-error">
-              Backend API is offline at <span className="mono">/api</span>. Start FastAPI with:{" "}
-              <span className="mono">python -m uvicorn backend.app.main:app --reload --port 8000</span>
-            </div>
-          )}
-          {loginError && <div className="alert-banner alert-error">{loginError}</div>}
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void performLogin(loginEmail, loginPassword);
-            }}
-            style={{ display: "flex", flexDirection: "column", gap: 10 }}
-          >
-            <input className="input" type="email" placeholder="Email" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} />
-            <input className="input" type="password" placeholder="Password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} />
-            <button className="btn btn-primary" type="submit">Sign In</button>
-          </form>
-
-          <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
-            <div className="muted" style={{ marginBottom: 8 }}>Quick Role-Based Demo Sign-In</div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button className="btn btn-sm" onClick={() => void performLogin("investigator@crosssignal.ai", "Investigator@123")}>
-                Lead Investigator
-              </button>
-              <button className="btn btn-sm" onClick={() => void performLogin("admin@crosssignal.ai", "Admin@123")}>
-                Administrator
-              </button>
-              <button className="btn btn-sm" onClick={() => void performLogin("viewer@crosssignal.ai", "Viewer@123")}>
-                SOC Viewer
-              </button>
-            </div>
-          </div>
-        </div>
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          backgroundColor: "var(--app-bg)",
+          color: "var(--text-secondary)",
+          fontSize: "0.85rem",
+        }}
+      >
+        Verifying analyst session...
       </div>
     );
   }
 
+  if (!user) {
+    return (
+      <DigitalLockAuth
+        healthFailed={healthFailed}
+        initialMode={initialAuthMode}
+        onLogin={handleLogin}
+        onSignup={handleSignup}
+        authError={authError}
+        onClearError={() => setAuthError("")}
+      />
+    );
+  }
+
+  const activeGroup = getActiveGroup(section);
+  const activeTitle =
+    section === "settings" ? "Settings" : activeGroup?.label ?? "Dashboard";
+
   return (
-    <div className="layout-shell app-shell">
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} actions={paletteActions} />
-      <GlossaryModal open={glossaryOpen} onClose={() => setGlossaryOpen(false)} />
-
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""} ${sidebarCollapsed ? "collapsed" : ""}`}>
-        <div className="sidebar-brand">
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div className="brand-badge">
-              <Shield size={18} />
-            </div>
-            {!sidebarCollapsed && (
-              <div>
-                <div style={{ fontWeight: 700, fontSize: "0.94rem" }}>CrossSignal AI</div>
-                <div className="muted" style={{ fontSize: "0.71rem" }}>Scam Intelligence</div>
-              </div>
-            )}
-          </div>
-          <button className="btn btn-sm" onClick={() => setSidebarCollapsed((c) => !c)} title="Toggle sidebar">
-            {sidebarCollapsed ? "»" : "«"}
-          </button>
-        </div>
-
-        {NAV_GROUPS.map((grp) => {
-          const isCollapsed = !!collapsedGroups[grp.group];
-          return (
-            <div key={grp.group}>
-              {!sidebarCollapsed && (
-                <div
-                  className="nav-group-label"
-                  onClick={() =>
-                    setCollapsedGroups((prev) => ({ ...prev, [grp.group]: !prev[grp.group] }))
-                  }
-                >
-                  <span>{grp.group}</span>
-                  {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                </div>
-              )}
-              {!isCollapsed && (
-                <nav className="nav-list">
-                  {grp.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.id}
-                        className={`nav-item ${section === item.id ? "active" : ""}`}
-                        title={item.tip}
-                        onClick={() => {
-                          setSection(item.id);
-                          setSidebarOpen(false);
-                        }}
-                      >
-                        <Icon size={15} />
-                        {!sidebarCollapsed && <span>{item.label}</span>}
-                      </button>
-                    );
-                  })}
-                </nav>
-              )}
-            </div>
-          );
-        })}
-      </aside>
-
-      <div className="main-area">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button className="btn btn-sm mobile-menu-btn" onClick={() => setSidebarOpen((o) => !o)} aria-label="Menu">
-              <Menu size={16} />
-            </button>
-
-            <span className="muted" style={{ fontSize: "0.79rem" }}>
-              {activeGroup} / <strong>{activeLabel}</strong>
-            </span>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!globalQuery.trim()) return;
-                setSubmittedSearch(globalQuery.trim());
-                setSection("search");
-              }}
-              style={{ display: "flex", gap: 6 }}
-            >
-              <input
-                className="input"
-                style={{ width: 190 }}
-                placeholder="Search indicators..."
-                value={globalQuery}
-                onChange={(e) => setGlobalQuery(e.target.value)}
-              />
-              <button className="btn btn-sm" type="submit" aria-label="Search">
-                <Search size={13} />
-              </button>
-            </form>
-
-            <button className="btn btn-sm" onClick={() => setPaletteOpen(true)} title="Command Palette">
-              <Command size={13} /> Ctrl+K
-            </button>
-          </div>
-
-          {/* Quick Actions + Status + Theme + Profile */}
-          <div className="topbar-right">
-            <button className="btn btn-primary btn-sm" onClick={() => setSection("upload")}>
-              + Upload
-            </button>
-            <button className="btn btn-sm" onClick={() => setSection("correlation")}>
-              Review Links
-            </button>
-            <button className="btn btn-sm" onClick={() => setSection("cases")}>
-              {selectedCaseId ? `Case #${selectedCaseId}` : "New Case"}
-            </button>
-            <button className="btn btn-sm" onClick={() => setGlossaryOpen(true)} title="Investigator Glossary">
-              <BookOpen size={13} /> Glossary
-            </button>
-
+    <div
+      className="app-shell cinematic-shell"
+    >
+      <SignalBackdrop placement="dashboard" />
+      <div className="app-workspace">
+        <header className="cinema-header">
+          <div className="header-brand"><img className="dashboard-brand-mark" src={CrossSignalMark} alt="" /><span>CrossSignal <em>AI</em></span></div>
+          <nav className={`primary-nav${navOpen ? " is-open" : ""}`} aria-label="Primary navigation">
             <button
               type="button"
-              className="btn btn-sm"
-              onClick={() => setSection("health")}
-              title="System Health Status"
+              className="primary-nav-toggle"
+              aria-expanded={navOpen}
+              aria-controls="primary-nav-items"
+              onClick={() => setNavOpen((open) => !open)}
             >
-              <span
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: "50%",
-                  background: health?.status === "ok" ? "var(--success)" : "var(--warning)",
-                }}
-              />
-              {health?.status === "ok" ? "API OK" : "Status"}
+              {navOpen ? <X size={17} /> : <Menu size={17} />}
+              <span>{navOpen ? "Close menu" : "Menu"}</span>
             </button>
-
-            <button className="btn btn-sm" onClick={() => setSection("notifications")} aria-label="Notifications">
-              <Bell size={14} />
-              {Number(health?.counts.unread_notifications || 0) > 0 && (
-                <span className="badge badge-red">{health?.counts.unread_notifications}</span>
-              )}
-            </button>
-
-            <div className="segmented-theme" role="group" aria-label="Color theme">
-              <button
-                type="button"
-                className={`segmented-theme-btn ${theme === "light" ? "active" : ""}`}
-                aria-pressed={theme === "light"}
-                aria-label="Switch to Light theme"
-                onClick={() => setTheme("light")}
-              >
-                <Sun size={13} /> Light
-              </button>
-              <button
-                type="button"
-                className={`segmented-theme-btn ${theme === "dark" ? "active" : ""}`}
-                aria-pressed={theme === "dark"}
-                aria-label="Switch to Dark theme"
-                onClick={() => setTheme("dark")}
-              >
-                <Moon size={13} /> Dark
-              </button>
+            <div className="primary-nav-items" id="primary-nav-items" ref={primaryNavItemsRef}>
+            <span className="primary-nav-indicator" aria-hidden="true" style={{ left: navIndicator.left, width: navIndicator.width, opacity: navIndicator.visible ? 1 : 0 }} />
+            {PRIMARY_NAV.map((item) => {
+              const Icon = item.icon;
+              const isActive = section === item.id || Boolean(item.subViews?.some((sub) => sub.id === section));
+              return (
+                <button key={item.id} type="button" className={`primary-nav-item ${isActive ? "active" : ""}`} aria-current={isActive ? "page" : undefined} onClick={() => { navigateTo(item.id); setNavOpen(false); }}>
+                  <Icon size={15} strokeWidth={1.8} /><span>{item.label}</span>
+                </button>
+              );
+            })}
             </div>
-
-            <span className="badge badge-blue">
-              <User size={12} /> {user.role}
-            </span>
-
-            <button className="btn btn-sm" onClick={() => void handleLogout()} title="Sign Out">
-              <LogOut size={14} />
-            </button>
+          </nav>
+          <div className="header-controls">
+            {healthFailed ? <StatusBadge tone="danger">API OFFLINE</StatusBadge> : health ? <StatusBadge tone="lime">API ONLINE</StatusBadge> : <StatusBadge tone="neutral">CONNECTING</StatusBadge>}
+            <button type="button" className={`header-icon-button ${section === "settings" ? "active" : ""}`} onClick={() => navigateTo("settings")} aria-label="Settings" title="Settings"><Settings size={17} /></button>
+            <button type="button" className="account-control" onClick={() => void handleLogout()} title={`Sign out ${user.full_name || user.email}`} aria-label={`Sign out ${user.full_name || user.email}`}><span className="account-avatar">{(user.full_name || user.email).slice(0, 1).toUpperCase()}</span><span className="account-name">{user.full_name || user.email}</span><LogOut size={14} /></button>
           </div>
         </header>
-
-        <main className="page-body">
+        {activeGroup?.subViews && <div className="subnav-row"><span>{activeTitle}</span><div className="subnav-items" ref={subnavItemsRef}><span className="subnav-indicator" aria-hidden="true" style={{ left: subnavIndicator.left, width: subnavIndicator.width, opacity: subnavIndicator.visible ? 1 : 0 }} />{activeGroup.subViews.map((sub) => <button key={sub.id} type="button" className={section === sub.id ? "active" : ""} onClick={() => navigateTo(sub.id)}>{sub.label}</button>)}</div></div>}
+        <main className="workspace-main">
+          <div className={`workspace-page-transition${pageMotion ? ` workspace-page-motion-${pageMotion}` : ""}${signalSweep ? " has-signal-sweep" : ""}`}>
           {section === "overview" && (
             <OverviewView
               health={health}
               userName={user.full_name}
-              onNavigate={setSection}
-              onDataChanged={refreshHealth}
+              onNavigate={navigateTo}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
               onOpenEntity={(eid) => {
                 setSelectedEntityId(eid);
-                setSection("entities");
+                navigateTo("entities");
               }}
               onDrillDownReports={(ch) => {
                 setReportChannelFilter(ch || "all");
-                setSection("analysis");
+                navigateTo("analysis");
               }}
-            />
-          )}
-          {section === "search" && (
-            <GlobalSearchView
-              initialQuery={submittedSearch}
-              onOpenReport={(rid) => {
-                setSelectedReportId(rid);
-                setSection("analysis");
-              }}
-              onOpenEntity={(eid) => {
-                setSelectedEntityId(eid);
-                setSection("entities");
-              }}
-              onOpenCase={(cid) => {
-                setSelectedCaseId(cid);
-                setSection("cases");
-              }}
-            />
-          )}
-          {section === "notifications" && (
-            <NotificationsView
-              onNavigate={setSection}
-              onRefresh={refreshHealth}
-              onOpenReport={(rid) => {
-                setSelectedReportId(rid);
-                setSection("analysis");
-              }}
+              onDataChanged={refreshHealth}
             />
           )}
           {section === "upload" && (
             <UploadView
-              onDataChanged={refreshHealth}
-              onNavigate={setSection}
               onReportUploaded={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
+              }}
+              onDataChanged={() => {
+                void refreshHealth();
               }}
               onOpenEntity={(eid) => {
                 setSelectedEntityId(eid);
-                setSection("entities");
+                navigateTo("entities");
               }}
+              onNavigate={navigateTo}
             />
           )}
           {section === "analysis" && (
@@ -571,27 +428,37 @@ export function App() {
               onSelectReport={setSelectedReportId}
               onOpenEntity={(eid) => {
                 setSelectedEntityId(eid);
-                setSection("entities");
+                navigateTo("entities");
               }}
             />
           )}
-          {section === "detection" && <ScamDetectionView />}
           {section === "entities" && (
             <EntityIntelligenceView
               selectedEntityId={selectedEntityId}
               onSelectEntity={setSelectedEntityId}
+              onNavigate={navigateTo}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
+              }}
+            />
+          )}
+          {section === "intelligence" && <IntelligenceView />}
+          {section === "evidence" && (
+            <EvidenceExplorerView
+              onOpenReport={(rid) => {
+                setSelectedReportId(rid);
+                navigateTo("analysis");
               }}
             />
           )}
           {section === "correlation" && (
             <CorrelationView
+              onNavigate={navigateTo}
               onDataChanged={refreshHealth}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
             />
           )}
@@ -600,20 +467,11 @@ export function App() {
               theme={theme}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
               onOpenEntity={(eid) => {
                 setSelectedEntityId(eid);
-                setSection("entities");
-              }}
-            />
-          )}
-          {section === "clusters" && (
-            <ClustersView
-              onDataChanged={refreshHealth}
-              onOpenReport={(rid) => {
-                setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("entities");
               }}
             />
           )}
@@ -621,15 +479,17 @@ export function App() {
             <TimelineView
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
             />
           )}
-          {section === "evidence" && (
-            <EvidenceExplorerView
+          {section === "clusters" && (
+            <ClustersView
+              onNavigate={navigateTo}
+              onDataChanged={refreshHealth}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
             />
           )}
@@ -640,7 +500,7 @@ export function App() {
               onDataChanged={refreshHealth}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
             />
           )}
@@ -650,37 +510,20 @@ export function App() {
               onSelectCase={setSelectedCaseId}
               onOpenReport={(rid) => {
                 setSelectedReportId(rid);
-                setSection("analysis");
+                navigateTo("analysis");
               }}
             />
           )}
-          {section === "views" && <SavedViewsView onApplyView={(sec) => setSection(sec)} />}
-          {section === "analytics" && (
-            <AdvancedAnalyticsView
-              onNavigate={setSection}
-              onDrillDownReports={(ch) => {
-                setReportChannelFilter(ch || "all");
-                setSection("analysis");
-              }}
-              onOpenEntity={(eid) => {
-                setSelectedEntityId(eid);
-                setSection("entities");
-              }}
-            />
-          )}
-          {section === "intelligence" && <IntelligenceView />}
+          {section === "detection" && <ScamDetectionView />}
           {section === "performance" && <PerformanceView />}
           {section === "datasets" && <DatasetsView onDataChanged={refreshHealth} />}
-          {section === "exports" && <ExportsView />}
-          {section === "health" && <SystemHealthView />}
-          {section === "audit" && <AuditLogsView />}
           {section === "settings" && (
             <SettingsView theme={theme} onChangeTheme={setTheme} user={user} health={health} />
           )}
+          </div>
         </main>
       </div>
     </div>
   );
 }
-
 export default App;
